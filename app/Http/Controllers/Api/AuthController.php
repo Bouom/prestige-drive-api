@@ -151,7 +151,13 @@ class AuthController extends BaseController
             'address' => $request->company_address,
             'postal_code' => $request->company_postal_code,
             'city' => $request->company_city,
-            'country' => $request->company_country,
+            // `company_country` is optional in RegisterRequest, but Eloquent
+            // passes an explicit NULL through to the INSERT when the key is
+            // present with no value — the column's own `default('France')`
+            // never gets a chance to apply, and companies.country is NOT
+            // NULL, so every company that omitted it failed registration
+            // with a 500.
+            'country' => $request->company_country ?? 'France',
             'representative_name' => $request->representative_name,
             'iban' => $request->company_iban,
             'bic' => $request->company_bic,
@@ -433,12 +439,18 @@ class AuthController extends BaseController
      */
     private function claimOrphanQuotes(?string $guestToken, User $user): int
     {
-        if (! $guestToken) {
-            return 0;
+        $count = 0;
+
+        if ($guestToken) {
+            $count += RideQuote::forGuest($guestToken)
+                ->whereNull('user_id')
+                ->update(['user_id' => $user->id]);
         }
 
-        return RideQuote::forGuest($guestToken)
+        $count += RideQuote::where('guest_email', $user->email)
             ->whereNull('user_id')
             ->update(['user_id' => $user->id]);
+
+        return $count;
     }
 }

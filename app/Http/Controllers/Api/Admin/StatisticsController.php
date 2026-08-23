@@ -140,7 +140,7 @@ class StatisticsController extends BaseController
 
         $revenueByDate = Payment::where('status', 'succeeded')
             ->where('created_at', '>=', $startDate)
-            ->selectRaw('DATE(created_at) as date, SUM(amount) as total, COUNT(*) as count')
+            ->selectRaw('DATE(created_at) as date, SUM(amount) as amount, COUNT(*) as count')
             ->groupBy('date')
             ->orderBy('date', 'asc')
             ->get();

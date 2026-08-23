@@ -16,10 +16,11 @@ class UserTypeResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'code' => $this->code,
             'name' => $this->name,
+            'display_name' => $this->display_name,
             'description' => $this->description,
-            'is_active' => $this->is_active,
+            'is_admin' => $this->is_admin,
+            'is_driver' => $this->is_driver,
             'created_at' => $this->created_at->toIso8601String(),
             'updated_at' => $this->updated_at->toIso8601String(),
         ];

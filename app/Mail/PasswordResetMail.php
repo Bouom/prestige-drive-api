@@ -3,14 +3,14 @@
 namespace App\Mail;
 
 use App\Models\User;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 
-class PasswordResetMail extends Mailable
+/**
+ * Carries a password reset token, so the queued payload is encrypted at
+ * rest in the `jobs` table.
+ */
+class PasswordResetMail extends QueuedMail implements ShouldBeEncrypted
 {
-    use Queueable, SerializesModels;
-
     public $user;
 
     public $token;

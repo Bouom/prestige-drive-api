@@ -37,7 +37,12 @@ class RegisterRequest extends FormRequest
                     ->numbers()
                     ->symbols(),
             ],
-            'user_type' => ['sometimes', 'string', 'exists:user_types,name'],
+            // Public self-registration only ever creates a client, driver, or
+            // company. `exists:user_types,name` alone would also accept
+            // "admin" — a real row in that table — and AuthController::register()
+            // has nothing else gating it, so an unauthenticated caller could
+            // create a full admin account with no invite, approval, or check.
+            'user_type' => ['sometimes', 'string', 'in:client,driver,company'],
             'date_of_birth' => ['sometimes', 'nullable', 'date', 'before:today'],
             'gender' => ['sometimes', 'nullable', 'in:male,female,other'],
             'language' => ['sometimes', 'string', 'size:2'],

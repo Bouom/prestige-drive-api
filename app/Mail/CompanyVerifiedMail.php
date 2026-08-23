@@ -3,14 +3,9 @@
 namespace App\Mail;
 
 use App\Models\Company;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class CompanyVerifiedMail extends Mailable
+class CompanyVerifiedMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $company;
 
     /**

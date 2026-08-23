@@ -3,14 +3,9 @@
 namespace App\Mail;
 
 use App\Models\Refund;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class RefundProcessedMail extends Mailable
+class RefundProcessedMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $refund;
 
     /**

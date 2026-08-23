@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Resources\PaymentMethodResource;
 use App\Models\PaymentMethod;
+use App\Models\User;
+use App\Services\StripeCustomerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -11,8 +14,9 @@ use Stripe\Stripe;
 
 class PaymentMethodController extends BaseController
 {
-    public function __construct()
-    {
+    public function __construct(
+        private StripeCustomerService $stripeCustomerService,
+    ) {
         Stripe::setApiKey(config('services.stripe.secret'));
     }
 
@@ -28,7 +32,10 @@ class PaymentMethodController extends BaseController
             ->orderBy('created_at', 'desc')
             ->get();
 
-        return $this->sendResponse($paymentMethods, 'Moyens de paiement récupérés avec succès.');
+        return $this->sendResponse(
+            PaymentMethodResource::collection($paymentMethods),
+            'Moyens de paiement récupérés avec succès.'
+        );
     }
 
     /**
@@ -47,33 +54,159 @@ class PaymentMethodController extends BaseController
             $stripePaymentMethod = StripePaymentMethod::retrieve($request->payment_method_id);
 
             if (! $stripePaymentMethod->customer) {
+                // Creates the Stripe customer on first use — attaching to a
+                // null customer used to fail silently here.
                 $stripePaymentMethod->attach([
-                    'customer' => $user->stripe_customer_id,
+                    'customer' => $this->stripeCustomerService->customerIdFor($user),
                 ]);
             }
 
-            $isFirst = PaymentMethod::where('user_id', $user->id)->count() === 0;
-
-            $paymentMethod = PaymentMethod::create([
-                'user_id' => $user->id,
-                'gateway' => 'stripe',
-                'gateway_payment_method_id' => $stripePaymentMethod->id,
-                'type' => $stripePaymentMethod->type,
-                'card_brand' => $stripePaymentMethod->card->brand ?? null,
-                'card_last_four' => $stripePaymentMethod->card->last4 ?? null,
-                'card_exp_month' => $stripePaymentMethod->card->exp_month ?? null,
-                'card_exp_year' => $stripePaymentMethod->card->exp_year ?? null,
-                'is_default' => $isFirst,
-            ]);
+            $paymentMethod = $this->persistPaymentMethod($user, $stripePaymentMethod);
 
             DB::commit();
 
-            return $this->sendResponse($paymentMethod, 'Moyen de paiement ajouté avec succès.');
+            return $this->sendResponse(new PaymentMethodResource($paymentMethod), 'Moyen de paiement ajouté avec succès.');
         } catch (\Exception $e) {
             DB::rollBack();
 
             return $this->sendError('Échec de l\'ajout du moyen de paiement.', ['error' => $e->getMessage()], 500);
         }
+    }
+
+    /**
+     * Start a Stripe Checkout session that saves a card without charging it.
+     *
+     * The app never handles card details: the client is redirected to
+     * Stripe, enters the card there, and comes back with a session id that
+     * confirmSetupSession() exchanges for a stored payment method. This is
+     * the same redirect pattern as paying for a ride, in 'setup' mode.
+     *
+     * @tags Payment Methods
+     *
+     * @authenticated
+     */
+    public function createSetupSession(Request $request): JsonResponse
+    {
+        $request->validate([
+            'success_url' => 'required|url',
+            'cancel_url' => 'required|url',
+        ]);
+
+        try {
+            $session = \Stripe\Checkout\Session::create([
+                'mode' => 'setup',
+                'payment_method_types' => ['card'],
+                'customer' => $this->stripeCustomerService->customerIdFor($request->user()),
+                'success_url' => $request->success_url.'?setup_session_id={CHECKOUT_SESSION_ID}',
+                'cancel_url' => $request->cancel_url,
+                'metadata' => [
+                    'user_id' => $request->user()->id,
+                    'user_uuid' => $request->user()->uuid,
+                ],
+            ]);
+
+            return $this->sendResponse([
+                'session_id' => $session->id,
+                'checkout_url' => $session->url,
+            ], 'Session d\'enregistrement de carte créée.');
+        } catch (\Exception $e) {
+            return $this->sendError(
+                'Impossible de démarrer l\'enregistrement de la carte.',
+                ['error' => $e->getMessage()],
+                500
+            );
+        }
+    }
+
+    /**
+     * Store the card the client just registered through Checkout.
+     *
+     * Called when Stripe redirects back with the session id.
+     *
+     * @tags Payment Methods
+     *
+     * @authenticated
+     */
+    public function confirmSetupSession(Request $request): JsonResponse
+    {
+        $request->validate([
+            'session_id' => 'required|string',
+        ]);
+
+        $user = $request->user();
+
+        DB::beginTransaction();
+        try {
+            $session = \Stripe\Checkout\Session::retrieve([
+                'id' => $request->session_id,
+                'expand' => ['setup_intent'],
+            ]);
+
+            // The session belongs to whoever started it; never let one
+            // client's session attach a card to another's account.
+            if ((int) ($session->metadata->user_id ?? 0) !== $user->id) {
+                DB::rollBack();
+
+                return $this->sendError('Cette session ne vous appartient pas.', [], 403);
+            }
+
+            $setupIntent = $session->setup_intent;
+
+            if (! $setupIntent || $setupIntent->status !== 'succeeded') {
+                DB::rollBack();
+
+                return $this->sendError("L'enregistrement de la carte n'a pas abouti.", [], 422);
+            }
+
+            $stripePaymentMethod = StripePaymentMethod::retrieve($setupIntent->payment_method);
+
+            // Checkout already attached it to the customer, so this is
+            // idempotent if the client reloads the return page.
+            $existing = PaymentMethod::where('user_id', $user->id)
+                ->where('gateway_payment_method_id', $stripePaymentMethod->id)
+                ->first();
+
+            if ($existing) {
+                DB::commit();
+
+                return $this->sendResponse(new PaymentMethodResource($existing), 'Carte déjà enregistrée.');
+            }
+
+            $paymentMethod = $this->persistPaymentMethod($user, $stripePaymentMethod);
+
+            DB::commit();
+
+            return $this->sendResponse(new PaymentMethodResource($paymentMethod), 'Carte enregistrée avec succès.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+
+            return $this->sendError(
+                'Échec de l\'enregistrement de la carte.',
+                ['error' => $e->getMessage()],
+                500
+            );
+        }
+    }
+
+    /**
+     * Store a Stripe payment method locally. The first card a user saves
+     * becomes their default.
+     */
+    private function persistPaymentMethod(User $user, StripePaymentMethod $stripePaymentMethod): PaymentMethod
+    {
+        $isFirst = PaymentMethod::where('user_id', $user->id)->count() === 0;
+
+        return PaymentMethod::create([
+            'user_id' => $user->id,
+            'gateway' => 'stripe',
+            'gateway_payment_method_id' => $stripePaymentMethod->id,
+            'type' => $stripePaymentMethod->type,
+            'card_brand' => $stripePaymentMethod->card->brand ?? null,
+            'card_last_four' => $stripePaymentMethod->card->last4 ?? null,
+            'card_exp_month' => $stripePaymentMethod->card->exp_month ?? null,
+            'card_exp_year' => $stripePaymentMethod->card->exp_year ?? null,
+            'is_default' => $isFirst,
+        ]);
     }
 
     /**
@@ -107,7 +240,7 @@ class PaymentMethodController extends BaseController
 
             DB::commit();
 
-            return $this->sendResponse($paymentMethod, 'Moyen de paiement mis à jour avec succès.');
+            return $this->sendResponse(new PaymentMethodResource($paymentMethod), 'Moyen de paiement mis à jour avec succès.');
         } catch (\Exception $e) {
             DB::rollBack();
 
@@ -169,7 +302,7 @@ class PaymentMethodController extends BaseController
 
             DB::commit();
 
-            return $this->sendResponse($paymentMethod, 'Moyen de paiement par défaut mis à jour avec succès.');
+            return $this->sendResponse(new PaymentMethodResource($paymentMethod), 'Moyen de paiement par défaut mis à jour avec succès.');
         } catch (\Exception $e) {
             DB::rollBack();
 

@@ -22,6 +22,7 @@ class DatabaseSeeder extends Seeder
             //DemoDataSeeder::class,
             //ContentSeeder::class,
             PrixSeeder::class,
+            DiscountSettingSeeder::class,
         ]);
 
         $this->command->info('All reference data seeded successfully!');

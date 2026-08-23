@@ -3,14 +3,9 @@
 namespace App\Mail;
 
 use App\Models\Ride;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class RideConfirmationMail extends Mailable
+class RideConfirmationMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $ride;
 
     /**

@@ -8,20 +8,18 @@ class StartRideRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        // Only the assigned driver can start the ride
-        $ride = $this->route('ride');
-
-        return $this->user() &&
-               $this->user()->driverProfile &&
-               $this->user()->driverProfile->id === $ride->driver_id;
+        // Real authorization happens via RidePolicy::start() in the controller.
+        return $this->user() !== null;
     }
 
     public function rules(): array
     {
         return [
-            'pickup_latitude' => ['required', 'numeric', 'between:-90,90'],
-            'pickup_longitude' => ['required', 'numeric', 'between:-180,180'],
-            'pickup_photo_url' => ['sometimes', 'nullable', 'string', 'max:500', 'url'],
+            // 4 exterior shots (front, back, left, right) + 1 interior shot + 1 short video
+            'exterior_photos' => ['required', 'array', 'size:4'],
+            'exterior_photos.*' => ['file', 'image', 'max:8192'],
+            'interior_photo' => ['required', 'file', 'image', 'max:8192'],
+            'video' => ['required', 'file', 'mimetypes:video/mp4,video/quicktime,video/webm,video/3gpp', 'max:51200'],
             'driver_notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ];
     }
@@ -29,10 +27,10 @@ class StartRideRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'pickup_latitude.required' => 'Current location is required to start the ride.',
-            'pickup_latitude.between' => 'Invalid latitude coordinates.',
-            'pickup_longitude.required' => 'Current location is required to start the ride.',
-            'pickup_longitude.between' => 'Invalid longitude coordinates.',
+            'exterior_photos.required' => 'Veuillez ajouter les 4 photos extérieures du véhicule.',
+            'exterior_photos.size' => 'Veuillez fournir exactement 4 photos extérieures.',
+            'interior_photo.required' => "Veuillez ajouter une photo de l'intérieur du véhicule.",
+            'video.required' => 'Veuillez ajouter une courte vidéo du véhicule.',
         ];
     }
 }

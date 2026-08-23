@@ -3,14 +3,9 @@
 namespace App\Mail;
 
 use App\Models\Ride;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class RideCancelledMail extends Mailable
+class RideCancelledMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $ride;
 
     public $recipient; // 'passenger' or 'driver'
@@ -33,16 +28,21 @@ class RideCancelledMail extends Mailable
      */
     public function build()
     {
+        $cancelledBy = match ($this->ride->status) {
+            'cancelled_by_customer' => 'Vous-même',
+            'cancelled_by_driver' => 'Le chauffeur',
+            default => 'LCP VTC',
+        };
+
         return $this->subject('Ride Cancelled - LCP VTC')
             ->view('emails.ride-cancelled')
             ->with([
                 'ride' => $this->ride,
-                'passenger' => $this->ride->passenger,
-                'driver' => $this->ride->driver,
+                'passenger' => $this->ride->customer,
+                'driver' => $this->ride->driver?->user,
                 'cancellationReason' => $this->ride->cancellation_reason,
-                'cancelledBy' => $this->ride->cancelled_by,
+                'cancelledBy' => $cancelledBy,
                 'recipient' => $this->recipient,
-                'refundAmount' => $this->ride->refund_amount ?? 0,
             ]);
     }
 }

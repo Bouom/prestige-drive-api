@@ -20,7 +20,7 @@ class UserManagementController extends BaseController
     {
         $this->authorize('viewAny', User::class);
 
-        $query = User::query()->with(['userType', 'driverProfile', 'companies']);
+        $query = User::query()->with(['userType', 'driverProfile.company', 'companies']);
 
         if ($request->filled('user_type_id')) {
             $query->where('user_type_id', $request->user_type_id);
@@ -60,12 +60,14 @@ class UserManagementController extends BaseController
     /**
      * Display the specified user.
      */
-    public function show(User $user): JsonResponse
+    public function show(string $uuid): JsonResponse
     {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+
         $this->authorize('view', $user);
 
         return $this->sendResponse(
-            new UserResource($user->load(['userType', 'driverProfile', 'companies', 'rides', 'payments'])),
+            new UserResource($user->load(['userType', 'driverProfile.company', 'companies', 'rides', 'payments'])),
             'Utilisateur récupéré avec succès.'
         );
     }
@@ -73,8 +75,10 @@ class UserManagementController extends BaseController
     /**
      * Update the specified user.
      */
-    public function update(Request $request, User $user): JsonResponse
+    public function update(Request $request, string $uuid): JsonResponse
     {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+
         $this->authorize('update', $user);
 
         $validated = $request->validate([
@@ -87,6 +91,10 @@ class UserManagementController extends BaseController
             'language' => 'sometimes|string|size:2',
             'timezone' => 'sometimes|string|max:50',
             'is_active' => 'sometimes|boolean',
+
+            // Standing discount on this client's account, in percent.
+            // Null clears it.
+            'discount_percentage' => 'sometimes|nullable|numeric|min:0|max:100',
         ]);
 
         $user->update($validated);
@@ -100,14 +108,16 @@ class UserManagementController extends BaseController
     /**
      * Activate a user.
      */
-    public function activate(User $user): JsonResponse
+    public function activate(string $uuid): JsonResponse
     {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+
         $this->authorize('update', $user);
 
         $user->update(['is_active' => true]);
 
         return $this->sendResponse(
-            new UserResource($user),
+            new UserResource($user->load('userType')),
             'Utilisateur activé avec succès.'
         );
     }
@@ -115,15 +125,17 @@ class UserManagementController extends BaseController
     /**
      * Deactivate a user.
      */
-    public function deactivate(User $user): JsonResponse
+    public function deactivate(string $uuid): JsonResponse
     {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+
         $this->authorize('update', $user);
 
         $user->update(['is_active' => false]);
         $user->tokens()->delete();
 
         return $this->sendResponse(
-            new UserResource($user),
+            new UserResource($user->load('userType')),
             'Utilisateur désactivé avec succès.'
         );
     }
@@ -131,8 +143,10 @@ class UserManagementController extends BaseController
     /**
      * Verify user's email.
      */
-    public function verifyEmail(User $user): JsonResponse
+    public function verifyEmail(string $uuid): JsonResponse
     {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+
         $this->authorize('update', $user);
 
         if ($user->email_verified_at) {
@@ -142,7 +156,7 @@ class UserManagementController extends BaseController
         $user->update(['email_verified_at' => now()]);
 
         return $this->sendResponse(
-            new UserResource($user),
+            new UserResource($user->load('userType')),
             'Adresse e-mail vérifiée avec succès.'
         );
     }
@@ -150,8 +164,10 @@ class UserManagementController extends BaseController
     /**
      * Reset user's password.
      */
-    public function resetPassword(Request $request, User $user): JsonResponse
+    public function resetPassword(Request $request, string $uuid): JsonResponse
     {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+
         $this->authorize('changePassword', $user);
 
         $request->validate([
@@ -167,8 +183,10 @@ class UserManagementController extends BaseController
     /**
      * Delete the specified user (soft delete).
      */
-    public function destroy(User $user): JsonResponse
+    public function destroy(string $uuid): JsonResponse
     {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+
         $this->authorize('delete', $user);
 
         $activeRides = $user->rides()
@@ -222,8 +240,10 @@ class UserManagementController extends BaseController
     /**
      * Get user activity summary.
      */
-    public function activity(User $user): JsonResponse
+    public function activity(string $uuid): JsonResponse
     {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+
         $this->authorize('view', $user);
 
         $totalRides = $user->rides()->count();

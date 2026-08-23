@@ -3,14 +3,9 @@
 namespace App\Mail;
 
 use App\Models\User;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class DriverVerifiedMail extends Mailable
+class DriverVerifiedMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $driver;
 
     /**

@@ -2,18 +2,29 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Requests\Company\StoreCompanyDriverRequest;
 use App\Http\Requests\Company\StoreCompanyRequest;
 use App\Http\Requests\Company\UpdateCompanyRequest;
 use App\Http\Resources\CompanyResource;
+use App\Http\Resources\DriverProfileResource;
 use App\Models\Company;
+use App\Models\DriverProfile;
+use App\Models\User;
+use App\Models\UserType;
 use App\Services\FileStorageService;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class CompanyController extends BaseController
 {
+    public function __construct(
+        private NotificationService $notificationService,
+    ) {}
+
     /**
      * Display a listing of companies.
      */
@@ -52,7 +63,7 @@ class CompanyController extends BaseController
         $company = Company::where('uuid', $uuid)->firstOrFail();
         $this->authorize('view', $company);
 
-        return new CompanyResource($company->load(['driverProfiles', 'vehicles']));
+        return new CompanyResource($company->load(['drivers.user', 'vehicles']));
     }
 
     /**
@@ -159,6 +170,88 @@ class CompanyController extends BaseController
                 'company' => new CompanyResource($company),
             ],
             'Document téléchargé avec succès.'
+        );
+    }
+
+    /**
+     * Create a driver account under this company.
+     *
+     * Mirrors driver self-registration (minus bank details, documents and password —
+     * a temporary password is generated and emailed to the driver). Companies added
+     * drivers are assumed pre-approved, so they're marked verified immediately.
+     * A company cannot create more drivers than it declared at registration.
+     */
+    public function storeDriver(StoreCompanyDriverRequest $request, string $uuid): JsonResponse
+    {
+        $company = Company::where('uuid', $uuid)->firstOrFail();
+        $this->authorize('manageUsers', $company);
+
+        if (! $company->is_verified) {
+            return $this->sendError(
+                "Votre société doit être approuvée par un administrateur avant de pouvoir ajouter des chauffeurs.",
+                [],
+                403
+            );
+        }
+
+        if ($company->driverProfiles()->count() >= $company->total_drivers) {
+            return $this->sendError(
+                "Le nombre maximum de chauffeurs déclarés ({$company->total_drivers}) a été atteint.",
+                [],
+                422
+            );
+        }
+
+        $driverUserType = UserType::where('name', 'driver')->firstOrFail();
+        $password = Str::password(12);
+
+        $driverProfile = DB::transaction(function () use ($request, $company, $driverUserType, $password) {
+            $user = User::create([
+                'user_type_id' => $driverUserType->id,
+                'first_name' => $request->first_name,
+                'last_name' => $request->last_name,
+                'email' => $request->email,
+                'phone' => $request->phone,
+                'password' => $password,
+                'date_of_birth' => $request->date_of_birth,
+                'gender' => $request->gender,
+                'address' => $request->address,
+                'postal_code' => $request->postal_code,
+                'city' => $request->city,
+                'email_verified_at' => now(),
+                'is_verified' => true,
+            ]);
+
+            $driver = DriverProfile::create([
+                'user_id' => $user->id,
+                'company_id' => $company->id,
+                'license_type_id' => $request->license_type_id,
+                'license_number' => $request->license_number,
+                'license_issued_at' => $request->license_issued_at,
+                'license_expires_at' => $request->license_expires_at,
+                'professional_card_number' => $request->professional_card_number,
+                'years_experience' => $request->years_experience,
+                'iban' => $request->iban,
+                'bic' => $request->bic,
+                'bank_account_holder' => $request->bank_account_holder,
+                'employment_type' => 'company_employed',
+                'max_passengers' => $request->max_passengers,
+                'bio' => $request->bio,
+                'is_available' => true,
+                'is_verified' => true,
+                'verified_at' => now(),
+            ]);
+
+            $company->increment('active_drivers');
+
+            return $driver;
+        });
+
+        $this->notificationService->sendDriverCreatedByCompanyNotification($driverProfile->user, $company, $password);
+
+        return $this->sendResponse(
+            new DriverProfileResource($driverProfile->load('user')),
+            'Chauffeur créé avec succès.'
         );
     }
 }

@@ -2,17 +2,16 @@
 
 namespace App\Mail;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Mail\Mailable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Queue\SerializesModels;
 
-class VerificationCodeMail extends Mailable
+/**
+ * Carries an email verification code, so the queued payload is encrypted
+ * at rest in the `jobs` table.
+ */
+class VerificationCodeMail extends QueuedMail implements ShouldBeEncrypted
 {
-    use Queueable, SerializesModels;
-
     public $code;
 
     /**

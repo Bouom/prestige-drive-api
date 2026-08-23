@@ -137,6 +137,46 @@ class DriverProfile extends Model
     }
 
     /**
+     * Whether LCP settles this driver's balance with his company rather
+     * than with him.
+     *
+     * Driven by `employment_type`, not by `company_id`: an independent
+     * driver may be affiliated to a company and still be paid and debited
+     * personally. A company_employed driver with no company on file falls
+     * back to personal settlement — otherwise the balance would have no
+     * account to settle against.
+     */
+    public function settlesWithCompany(): bool
+    {
+        return $this->employment_type === 'company_employed' && $this->company_id !== null;
+    }
+
+    /**
+     * Who actually settles this driver's ledger balance: himself, or his
+     * company. Same shape wherever the balance is shown — admin list,
+     * admin detail, and the driver's own "Mon solde".
+     *
+     * @return array{type: 'driver'|'company', uuid: string, name: string}
+     */
+    public function settlementAccount(): array
+    {
+        return $this->settlesWithCompany()
+            ? ['type' => 'company', 'uuid' => $this->company->uuid, 'name' => $this->company->legal_name]
+            : ['type' => 'driver', 'uuid' => $this->user->uuid, 'name' => $this->user->full_name];
+    }
+
+    /**
+     * Movements on this driver's running account with LCP.
+     *
+     * Sum of the confirmed entries is the balance: positive means LCP owes
+     * him, negative means he owes LCP. Use DriverLedgerService to write.
+     */
+    public function ledgerEntries(): HasMany
+    {
+        return $this->hasMany(DriverLedgerEntry::class);
+    }
+
+    /**
      * Get documents (polymorphic).
      */
     public function documents(): MorphMany

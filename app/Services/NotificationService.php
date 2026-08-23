@@ -2,8 +2,12 @@
 
 namespace App\Services;
 
+use App\Mail\AdminEventMail;
+use App\Mail\CompanyRejectedMail;
 use App\Mail\CompanyVerifiedMail;
 use App\Mail\DocumentExpiringMail;
+use App\Mail\DriverCreatedByCompanyMail;
+use App\Mail\DriverRejectedMail;
 use App\Mail\DriverVerifiedMail;
 use App\Mail\PasswordResetMail;
 use App\Mail\PaymentReceiptMail;
@@ -12,6 +16,8 @@ use App\Mail\RideAssignedMail;
 use App\Mail\RideCancelledMail;
 use App\Mail\RideCompletedMail;
 use App\Mail\RideConfirmationMail;
+use App\Mail\RideDirectPaymentMail;
+use App\Mail\ViolationForwardedMail;
 use App\Mail\WelcomeMail;
 use App\Models\Company;
 use App\Models\Document;
@@ -20,15 +26,11 @@ use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\Ride;
 use App\Models\User;
-use App\Notifications\DocumentExpiryNotification;
-use App\Notifications\DriverAssignedNotification;
-use App\Notifications\PaymentNotification;
+use App\Models\Violation;
 use App\Notifications\ReviewReceivedNotification;
-use App\Notifications\RideStatusNotification;
-use App\Notifications\VerificationNotification;
-use App\Notifications\WelcomeNotification;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 class NotificationService
 {
@@ -42,8 +44,6 @@ class NotificationService
             Mail::to($user->email)->send(new WelcomeMail($user));
 
             // Create in-app notification
-            $user->notify(new WelcomeNotification($user));
-
             $this->createNotification($user, [
                 'type' => 'welcome',
                 'title' => 'Bienvenue sur LCP VTC',
@@ -86,8 +86,6 @@ class NotificationService
         try {
             Mail::to($ride->customer->email)->send(new RideConfirmationMail($ride));
 
-            $ride->customer->notify(new RideStatusNotification($ride, 'confirmed'));
-
             $this->createNotification($ride->customer, [
                 'type' => 'ride_confirmed',
                 'title' => 'Réservation confirmée',
@@ -111,8 +109,6 @@ class NotificationService
             // Notify customer
             Mail::to($ride->customer->email)->send(new RideAssignedMail($ride, 'passenger'));
 
-            $ride->customer->notify(new DriverAssignedNotification($ride));
-
             $this->createNotification($ride->customer, [
                 'type' => 'driver_assigned',
                 'title' => 'Chauffeur assigné',
@@ -123,8 +119,6 @@ class NotificationService
             // Notify driver
             if ($ride->driver) {
                 Mail::to($ride->driver->user->email)->send(new RideAssignedMail($ride, 'driver'));
-
-                $ride->driver->user->notify(new DriverAssignedNotification($ride));
 
                 $this->createNotification($ride->driver->user, [
                     'type' => 'ride_assigned',
@@ -142,14 +136,42 @@ class NotificationService
     }
 
     /**
+     * Tell the driver the client will pay him directly, in cash or by
+     * cheque, so he knows to collect the fare and declare it afterwards.
+     */
+    public function sendDirectPaymentNotification(Ride $ride): void
+    {
+        try {
+            if (! $ride->driver) {
+                return;
+            }
+
+            $label = $ride->payment_channel === 'cheque' ? 'par chèque' : 'en espèces';
+
+            Mail::to($ride->driver->user->email)->send(new RideDirectPaymentMail($ride));
+
+            $this->createNotification($ride->driver->user, [
+                'type' => 'direct_payment_expected',
+                'title' => 'Paiement à percevoir',
+                'message' => "Le client réglera la course #{$ride->booking_reference} {$label} : ".
+                    number_format((float) $ride->final_price, 2).' €',
+                'data' => ['ride_id' => $ride->id, 'ride_uuid' => $ride->uuid],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to send direct payment notification', [
+                'ride_id' => $ride->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * Send ride completed notification.
      */
     public function sendRideCompletedNotification(Ride $ride): void
     {
         try {
             Mail::to($ride->customer->email)->send(new RideCompletedMail($ride));
-
-            $ride->customer->notify(new RideStatusNotification($ride, 'completed'));
 
             $this->createNotification($ride->customer, [
                 'type' => 'ride_completed',
@@ -173,8 +195,6 @@ class NotificationService
         try {
             Mail::to($ride->customer->email)->send(new RideCancelledMail($ride));
 
-            $ride->customer->notify(new RideStatusNotification($ride, 'cancelled'));
-
             $this->createNotification($ride->customer, [
                 'type' => 'ride_cancelled',
                 'title' => 'Course annulée',
@@ -197,8 +217,6 @@ class NotificationService
         try {
             Mail::to($driver->email)->send(new DriverVerifiedMail($driver));
 
-            $driver->notify(new VerificationNotification('driver', 'verified'));
-
             $this->createNotification($driver, [
                 'type' => 'driver_verified',
                 'title' => 'Compte vérifié',
@@ -213,27 +231,93 @@ class NotificationService
     }
 
     /**
+     * Send driver rejected notification, with the admin-supplied reason.
+     */
+    public function sendDriverRejectedNotification(User $driver, string $reason): void
+    {
+        try {
+            Mail::to($driver->email)->send(new DriverRejectedMail($driver, $reason));
+
+            $this->createNotification($driver, [
+                'type' => 'driver_rejected',
+                'title' => 'Compte chauffeur refusé',
+                'message' => $reason,
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to send driver rejected notification', [
+                'user_id' => $driver->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Send the temporary login password to a driver created by a company.
+     */
+    public function sendDriverCreatedByCompanyNotification(User $driver, Company $company, string $password): void
+    {
+        try {
+            Mail::to($driver->email)->send(new DriverCreatedByCompanyMail($driver, $company, $password));
+
+            $this->createNotification($driver, [
+                'type' => 'driver_account_created',
+                'title' => 'Compte chauffeur créé',
+                'message' => "Votre compte a été créé par {$company->legal_name}. Consultez votre email pour vos identifiants.",
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to send driver created by company notification', [
+                'user_id' => $driver->id,
+                'company_id' => $company->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * Send company verified notification.
      */
     public function sendCompanyVerifiedNotification(Company $company): void
     {
         try {
-            Mail::to($company->contact_email)->send(new CompanyVerifiedMail($company));
+            Mail::to($company->email)->send(new CompanyVerifiedMail($company));
 
             // Get company owner/admin to notify
             $owner = $company->users()->wherePivot('role', 'admin')->first();
 
             if ($owner) {
-                $owner->notify(new VerificationNotification('company', 'verified'));
-
                 $this->createNotification($owner, [
                     'type' => 'company_verified',
                     'title' => 'Société vérifiée',
-                    'message' => "Votre société {$company->name} a été vérifiée",
+                    'message' => "Votre société {$company->legal_name} a été vérifiée",
                 ]);
             }
         } catch (\Exception $e) {
             Log::error('Failed to send company verified notification', [
+                'company_id' => $company->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Send company rejected notification, with the admin-supplied reason.
+     */
+    public function sendCompanyRejectedNotification(Company $company, string $reason): void
+    {
+        try {
+            Mail::to($company->email)->send(new CompanyRejectedMail($company, $reason));
+
+            $owner = $company->users()->wherePivot('role', 'admin')->first();
+
+            if ($owner) {
+                $this->createNotification($owner, [
+                    'type' => 'company_rejected',
+                    'title' => 'Compte société refusé',
+                    'message' => $reason,
+                ]);
+            }
+        } catch (\Exception $e) {
+            Log::error('Failed to send company rejected notification', [
                 'company_id' => $company->id,
                 'error' => $e->getMessage(),
             ]);
@@ -247,8 +331,6 @@ class NotificationService
     {
         try {
             Mail::to($payment->user->email)->send(new PaymentReceiptMail($payment));
-
-            $payment->user->notify(new PaymentNotification($payment, 'success'));
 
             $this->createNotification($payment->user, [
                 'type' => 'payment_receipt',
@@ -299,9 +381,6 @@ class NotificationService
             if ($user instanceof User) {
                 Mail::to($user->email)->send(new DocumentExpiringMail($document, $user));
 
-                $daysUntilExpiry = (int) now()->diffInDays($document->expires_at, false);
-                $user->notify(new DocumentExpiryNotification($document, $daysUntilExpiry));
-
                 $this->createNotification($user, [
                     'type' => 'document_expiring',
                     'title' => 'Document bientôt expiré',
@@ -312,6 +391,37 @@ class NotificationService
         } catch (\Exception $e) {
             Log::error('Failed to send document expiring notification', [
                 'document_id' => $document->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Tell the driver about a PV, once an admin has checked it against the
+     * ride. Never called before that check — a client's PV goes to the
+     * admin first, by design.
+     */
+    public function sendViolationForwardedNotification(Violation $violation): void
+    {
+        try {
+            if (! $violation->driver?->user) {
+                return;
+            }
+
+            $driver = $violation->driver->user;
+
+            Mail::to($driver->email)->send(new ViolationForwardedMail($violation));
+
+            $this->createNotification($driver, [
+                'type' => 'violation_forwarded',
+                'title' => 'PV reçu pour une de vos courses',
+                'message' => 'Un PV de '.number_format((float) $violation->fine_amount, 2).
+                    ' € vous a été transmis pour la course #'.($violation->ride?->booking_reference ?? ''),
+                'data' => ['violation_uuid' => $violation->uuid, 'ride_uuid' => $violation->ride?->uuid],
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to send violation forwarded notification', [
+                'violation_id' => $violation->id,
                 'error' => $e->getMessage(),
             ]);
         }
@@ -340,17 +450,65 @@ class NotificationService
     }
 
     /**
+     * Notify the platform administrator of a noteworthy event (new simulation,
+     * booking, payment, cancellation request, etc). Emails the configured admin
+     * address (or falls back to the first admin user), and creates an in-app
+     * notification when the recipient matches an actual admin account.
+     *
+     * @param  array<string, string>  $details  Ordered label => value pairs (event type, client, ride info, ...)
+     */
+    public function notifyAdmin(string $eventType, string $title, array $details = [], ?string $actionUrl = null): void
+    {
+        try {
+            $configuredEmail = config('lcp.notifications.admin_email');
+            $adminUser = $configuredEmail
+                ? User::where('email', $configuredEmail)->first()
+                : User::whereHas('userType', fn ($q) => $q->where('is_admin', true))->first();
+
+            $recipientEmail = $configuredEmail ?: $adminUser?->email;
+
+            if (! $recipientEmail) {
+                return;
+            }
+
+            Mail::to($recipientEmail)->send(new AdminEventMail($eventType, $title, $details, $actionUrl));
+
+            if ($adminUser) {
+                $this->createNotification($adminUser, [
+                    'type' => $eventType,
+                    'title' => $title,
+                    'message' => collect($details)->map(fn ($value, $label) => "{$label}: {$value}")->implode(' · '),
+                    'data' => $details,
+                ]);
+            }
+        } catch (\Exception $e) {
+            Log::error('Failed to send admin event notification', [
+                'event_type' => $eventType,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * Create in-app notification record.
+     *
+     * The `notifications` table follows Laravel's own layout — a char(36)
+     * primary key and a single `data` JSON column — so the primary key is
+     * generated here and the human-readable text travels inside `data`
+     * alongside the event payload. NotificationResource unpacks it again.
      */
     private function createNotification(User $user, array $data): void
     {
         Notification::create([
+            'id' => (string) Str::uuid(),
             'notifiable_type' => User::class,
             'notifiable_id' => $user->id,
             'type' => $data['type'] ?? 'general',
-            'title' => $data['title'],
-            'message' => $data['message'],
-            'data' => $data['data'] ?? null,
+            'data' => array_merge($data['data'] ?? [], [
+                'title' => $data['title'],
+                'message' => $data['message'],
+                'action_url' => $data['action_url'] ?? null,
+            ]),
         ]);
     }
 }

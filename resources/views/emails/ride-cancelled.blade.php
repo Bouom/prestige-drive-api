@@ -4,7 +4,7 @@
 
 @section('content')
 <div class="greeting">
-    Bonjour {{ $ride->passenger->first_name }},
+    Bonjour {{ $passenger->first_name }},
 </div>
 
 <p>
@@ -41,25 +41,25 @@
 
     <div class="info-row">
         <span class="info-label">Annulée par :</span>
-        <span class="info-value">{{ $ride->cancelled_by === 'passenger' ? 'Vous-même' : ($ride->cancelled_by === 'driver' ? 'Le chauffeur' : 'LCP VTC') }}</span>
+        <span class="info-value">{{ $cancelledBy }}</span>
     </div>
 </div>
 
-@if($ride->payment_status === 'paid' || $ride->payment_status === 'refunded')
+@if($ride->payment_status === 'refunded')
 <div class="info-box" style="border-left-color: #28a745;">
     <h4 style="margin-top: 0; color: #28a745;">💳 Remboursement</h4>
-
-    @if($ride->payment_status === 'refunded')
     <p style="margin: 0;">
         ✓ Le montant de <strong>{{ number_format($ride->final_price, 2) }} €</strong> a été remboursé sur votre moyen de paiement.
         Le remboursement apparaîtra sur votre compte sous 5 à 10 jours ouvrés.
     </p>
-    @else
+</div>
+@elseif($ride->amount_paid > 0)
+<div class="info-box" style="border-left-color: #28a745;">
+    <h4 style="margin-top: 0; color: #28a745;">💳 Remboursement</h4>
     <p style="margin: 0;">
-        Le remboursement de <strong>{{ number_format($ride->final_price, 2) }} €</strong> est en cours de traitement.
+        Le remboursement de <strong>{{ number_format($ride->amount_paid, 2) }} €</strong> est en cours de traitement.
         Vous recevrez une confirmation par email une fois le remboursement effectué.
     </p>
-    @endif
 </div>
 @endif
 

@@ -4,14 +4,9 @@ namespace App\Mail;
 
 use App\Models\Document;
 use App\Models\User;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class DocumentExpiringMail extends Mailable
+class DocumentExpiringMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $document;
 
     public $user;

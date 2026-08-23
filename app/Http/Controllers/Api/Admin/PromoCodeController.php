@@ -51,6 +51,9 @@ class PromoCodeController extends BaseController
             'start_date' => ['nullable', 'date'],
             'end_date' => ['nullable', 'date', 'after:start_date'],
             'usage_limit' => ['nullable', 'integer', 'min:1'],
+
+            // Personalised code: when set, only this client may use it.
+            'user_uuid' => ['nullable', 'string', 'exists:users,uuid'],
         ]);
 
         // For now, take the first discount (can be extended later for multiple)
@@ -69,6 +72,9 @@ class PromoCodeController extends BaseController
             'discount_type' => $discountType,
             'discount_value' => $discountValue,
             'target_type' => $request->target_type === 'corporate' ? 'company' : $request->target_type,
+            'user_id' => $request->filled('user_uuid')
+                ? \App\Models\User::where('uuid', $request->user_uuid)->value('id')
+                : null,
             'starts_at' => $request->start_date,
             'max_uses' => $request->usage_limit,
             'is_active' => true,
@@ -76,7 +82,7 @@ class PromoCodeController extends BaseController
             'created_by' => auth('api')->id(),
         ]);
 
-        return $this->sendResponse($promoCode->load('creator'), 'Promo code created successfully.', 201);
+        return $this->sendResponse($promoCode->load(['creator', 'user']), 'Promo code created successfully.', 201);
     }
 
     /**

@@ -3,14 +3,9 @@
 namespace App\Mail;
 
 use App\Models\Ride;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class RideAssignedMail extends Mailable
+class RideAssignedMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $ride;
 
     public $recipient; // 'passenger' or 'driver'
@@ -41,8 +36,8 @@ class RideAssignedMail extends Mailable
             ->view('emails.ride-assigned')
             ->with([
                 'ride' => $this->ride,
-                'passenger' => $this->ride->passenger,
-                'driver' => $this->ride->driver,
+                'passenger' => $this->ride->customer,
+                'driver' => $this->ride->driver?->user,
                 'vehicle' => $this->ride->vehicle,
                 'recipient' => $this->recipient,
             ]);

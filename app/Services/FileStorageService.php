@@ -38,9 +38,9 @@ class FileStorageService
             'mediable_id' => $owner->id,
             'file_name' => $file->getClientOriginalName(),
             'file_path' => $storedPath,
-            'file_type' => $file->getMimeType(),
+            'mime_type' => $file->getMimeType(),
             'file_size' => $file->getSize(),
-            'disk' => 'public',
+            'media_type' => $this->inferMediaType($file),
             'collection_name' => $type,
             'metadata' => array_merge($metadata, [
                 'original_name' => $file->getClientOriginalName(),
@@ -49,6 +49,22 @@ class FileStorageService
         ]);
 
         return $media;
+    }
+
+    /**
+     * Infer the Media.media_type enum value from a file's mime type.
+     */
+    private function inferMediaType(UploadedFile $file): string
+    {
+        $mime = $file->getMimeType() ?? '';
+
+        return match (true) {
+            str_starts_with($mime, 'image/') => 'image',
+            str_starts_with($mime, 'video/') => 'video',
+            str_starts_with($mime, 'audio/') => 'audio',
+            $mime === 'application/pdf' => 'document',
+            default => 'other',
+        };
     }
 
     /**
@@ -73,7 +89,7 @@ class FileStorageService
             'file_path' => $media->file_path,
             'file_name' => $media->file_name,
             'file_size' => $media->file_size,
-            'mime_type' => $media->file_type,
+            'mime_type' => $media->mime_type,
             'document_number' => $metadata['document_number'] ?? null,
             'issued_at' => $metadata['issued_at'] ?? null,
             'expires_at' => $metadata['expires_at'] ?? null,
@@ -110,8 +126,8 @@ class FileStorageService
     public function deleteFile(Media $media): bool
     {
         // Delete file from storage
-        if (Storage::disk($media->disk)->exists($media->file_path)) {
-            Storage::disk($media->disk)->delete($media->file_path);
+        if (Storage::disk('public')->exists($media->file_path)) {
+            Storage::disk('public')->delete($media->file_path);
         }
 
         // Delete media record
@@ -137,7 +153,7 @@ class FileStorageService
      */
     public function getFileUrl(Media $media): string
     {
-        return Storage::disk($media->disk)->url($media->file_path);
+        return Storage::disk('public')->url($media->file_path);
     }
 
     /**
@@ -160,6 +176,9 @@ class FileStorageService
             'company_logos' => 'companies',
             'banners' => 'banners',
             'news' => 'news',
+            'ride_start' => 'rides/start',
+            'ride_complete' => 'rides/complete',
+            'violations' => 'violations',
             'general' => 'files',
         ];
 

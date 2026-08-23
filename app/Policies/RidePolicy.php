@@ -48,18 +48,27 @@ class RidePolicy
     }
 
     /**
-     * Determine if the user can cancel the ride.
+     * Determine if the user can cancel the ride outright.
+     *
+     * Only admins execute an actual cancellation — customers/drivers must go
+     * through requestCancellation() instead, which the admin then approves.
      */
     public function cancel(User $user, Ride $ride): bool
     {
-        // Customer can cancel before ride starts
-        // Driver can cancel before ride starts
-        // Admin can cancel anytime
+        return $user->isAdmin();
+    }
+
+    /**
+     * Determine if the user can request that a ride be cancelled (subject to
+     * admin approval via cancel()).
+     */
+    public function requestCancellation(User $user, Ride $ride): bool
+    {
         if ($user->isAdmin()) {
             return true;
         }
 
-        if (in_array($ride->status, ['completed', 'cancelled_by_customer', 'cancelled_by_driver', 'cancelled_by_admin'])) {
+        if (in_array($ride->status, ['completed', 'cancelled_by_customer', 'cancelled_by_driver', 'cancelled_by_admin', 'no_show'])) {
             return false;
         }
 
@@ -72,9 +81,9 @@ class RidePolicy
      */
     public function start(User $user, Ride $ride): bool
     {
-        // Only assigned driver can start
+        // Only the assigned driver can start (no separate accept step in this app's flow)
         return $user->id === $ride->driver?->user_id
-            && in_array($ride->status, ['accepted', 'arrived']);
+            && in_array($ride->status, ['assigned', 'accepted', 'arrived']);
     }
 
     /**
@@ -106,6 +115,14 @@ class RidePolicy
     }
 
     /**
+     * Determine if the user can mark a completed ride's driver payout as paid.
+     */
+    public function markDriverPaid(User $user, Ride $ride): bool
+    {
+        return $user->isAdmin();
+    }
+
+    /**
      * Determine if the user can pay for the ride.
      */
     public function pay(User $user, Ride $ride): bool
@@ -114,8 +131,41 @@ class RidePolicy
             return true;
         }
 
-        // Only the customer can pay, and only when payment is still pending
+        // Only the customer can pay, and only while some balance remains due
+        // ('authorized' means a partial/advance payment has been made already).
         return $user->id === $ride->customer_id
-            && in_array($ride->payment_status, ['pending', 'unpaid', null]);
+            && in_array($ride->payment_status, ['pending', 'unpaid', 'authorized', null]);
+    }
+
+    /**
+     * Determine if the user can choose how the fare will be settled.
+     */
+    public function setPaymentChannel(User $user, Ride $ride): bool
+    {
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        // The customer decides, up until the ride is over or money has
+        // already reached LCP. Cancellations are recorded as
+        // cancelled_by_customer / _driver / _admin, never a bare 'cancelled'.
+        $isOver = $ride->status === 'completed'
+            || str_starts_with($ride->status, 'cancelled_')
+            || $ride->status === 'no_show';
+
+        return $user->id === $ride->customer_id
+            && ! $isOver
+            && (float) $ride->amount_paid === 0.0;
+    }
+
+    /**
+     * Determine if the user can declare having collected the fare directly
+     * from the client, in cash or by cheque.
+     */
+    public function collectPayment(User $user, Ride $ride): bool
+    {
+        // Only the assigned driver hands over that declaration; an admin can
+        // record it for him.
+        return $user->isAdmin() || $user->id === $ride->driver?->user_id;
     }
 }

@@ -8,14 +8,8 @@ class CancelRideRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        // Customer, assigned driver, or admin can cancel
-        $ride = $this->route('ride');
-
-        return $this->user() && (
-            $this->user()->id === $ride->customer_id ||
-            ($this->user()->driverProfile && $this->user()->driverProfile->id === $ride->driver_id) ||
-            $this->user()->isAdmin()
-        );
+        // Real authorization happens via RidePolicy (cancel/requestCancellation) in the controller.
+        return $this->user() !== null;
     }
 
     public function rules(): array

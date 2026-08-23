@@ -117,8 +117,8 @@ class DriverMatchingService
 
         // Assign driver to ride
         $ride->update([
-            'driver_id' => $driver->user_id,
-            'vehicle_id' => $driver->current_vehicle_id,
+            'driver_id' => $driver->id,
+            'vehicle_id' => $driver->vehicle_id,
             'status' => 'assigned',
         ]);
 
@@ -180,12 +180,7 @@ class DriverMatchingService
             return false;
         }
 
-        // Check if driver has an active ride
-        $activeRide = Ride::where('driver_id', $driver->user_id)
-            ->whereIn('status', ['assigned', 'accepted', 'arrived', 'in_progress'])
-            ->exists();
-
-        if ($activeRide) {
+        if ($this->findOverlappingRide($driver, $ride) !== null) {
             return false;
         }
 
@@ -206,6 +201,83 @@ class DriverMatchingService
         }
 
         return true;
+    }
+
+    /**
+     * The time span a ride occupies a driver for: from scheduled pickup to
+     * pickup + estimated duration, or through the return leg's own estimated
+     * duration for round trips with a separate return time.
+     *
+     * @return array{0: \Illuminate\Support\Carbon, 1: \Illuminate\Support\Carbon}
+     */
+    private function rideTimeWindow(Ride $ride): array
+    {
+        $start = $ride->scheduled_at->copy();
+        $durationMin = $ride->estimated_duration_min ?: 60;
+
+        if ($ride->is_round_trip && $ride->return_scheduled_at) {
+            $end = $ride->return_scheduled_at->copy()->addMinutes($durationMin);
+        } else {
+            $end = $start->copy()->addMinutes($durationMin);
+        }
+
+        return [$start, $end];
+    }
+
+    /**
+     * Find a ride already assigned to this driver whose occupied time window
+     * (padded by a margin on both sides) overlaps the given ride's window.
+     * Returns the conflicting ride, or null if the driver is free.
+     */
+    public function findOverlappingRide(DriverProfile $driver, Ride $ride, int $marginMinutes = 30): ?Ride
+    {
+        [$start, $end] = $this->rideTimeWindow($ride);
+
+        $candidates = Ride::where('driver_id', $driver->id)
+            ->where('id', '!=', $ride->id)
+            ->whereNotIn('status', [
+                'cancelled_by_customer', 'cancelled_by_driver', 'cancelled_by_admin', 'no_show',
+            ])
+            ->get();
+
+        foreach ($candidates as $other) {
+            [$otherStart, $otherEnd] = $this->rideTimeWindow($other);
+            $bufferedStart = $otherStart->copy()->subMinutes($marginMinutes);
+            $bufferedEnd = $otherEnd->copy()->addMinutes($marginMinutes);
+
+            if ($start->lt($bufferedEnd) && $end->gt($bufferedStart)) {
+                return $other;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * List drivers eligible for manual admin assignment to a ride: every verified
+     * driver (independents approved by an admin, plus all drivers added by a
+     * company, who are assumed pre-approved), each flagged with whether they're
+     * free during the ride's time window (with a 30-minute margin) or already
+     * booked on an overlapping ride.
+     *
+     * @return Collection<int, array{driver: DriverProfile, is_available: bool, conflicting_ride: ?Ride}>
+     */
+    public function eligibleDriversForRide(Ride $ride): Collection
+    {
+        return DriverProfile::where('is_verified', true)
+            ->with(['user', 'company'])
+            ->get()
+            ->map(function (DriverProfile $driver) use ($ride) {
+                $conflict = $this->findOverlappingRide($driver, $ride);
+
+                return [
+                    'driver' => $driver,
+                    'is_available' => $conflict === null,
+                    'conflicting_ride' => $conflict,
+                ];
+            })
+            ->sortByDesc(fn ($item) => $item['is_available'])
+            ->values();
     }
 
     /**

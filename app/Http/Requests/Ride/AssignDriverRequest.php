@@ -8,19 +8,14 @@ class AssignDriverRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        // Only admins or dispatchers can assign drivers
-        return $this->user() && $this->user()->can('assign-drivers');
+        // Actual admin-only enforcement happens via RidePolicy::assignDriver() in the controller.
+        return $this->user() !== null;
     }
 
     public function rules(): array
     {
         return [
-            'driver_id' => [
-                'required',
-                'integer',
-                'exists:driver_profiles,id',
-                // Custom validation rule to check driver availability can be added
-            ],
+            'driver_uuid' => ['required', 'string', 'exists:users,uuid'],
             'admin_notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ];
     }
@@ -28,8 +23,8 @@ class AssignDriverRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'driver_id.required' => 'Please select a driver to assign.',
-            'driver_id.exists' => 'The selected driver does not exist.',
+            'driver_uuid.required' => 'Veuillez sélectionner un chauffeur à assigner.',
+            'driver_uuid.exists' => 'Le chauffeur sélectionné est introuvable.',
         ];
     }
 }

@@ -35,8 +35,22 @@ class RideResource extends JsonResource
                     'avatar' => $this->driver->user->avatar_url,
                     'license_number' => $this->driver->license_number,
                     'rating' => (float) $this->driver->user->average_rating,
+                    'company_name' => $this->driver->company?->trade_name ?? $this->driver->company?->legal_name,
                 ];
             }),
+
+            // The two companies a ride can involve, kept apart: the société
+            // that booked it, and the one employing the driver.
+            'companies' => [
+                'booked_by' => $this->whenLoaded('company', fn () => $this->company ? [
+                    'uuid' => $this->company->uuid,
+                    'name' => $this->company->trade_name ?? $this->company->legal_name,
+                ] : null),
+                'driver_employer' => $this->whenLoaded('driverCompany', fn () => $this->driverCompany ? [
+                    'uuid' => $this->driverCompany->uuid,
+                    'name' => $this->driverCompany->trade_name ?? $this->driverCompany->legal_name,
+                ] : null),
+            ],
 
             // Vehicle (if assigned)
             'vehicle' => $this->when($this->vehicle, function () {
@@ -100,17 +114,35 @@ class RideResource extends JsonResource
             ],
 
             // Pricing
+            //
+            // The return fee and LCP's commission are internal: the client
+            // and the driver only ever see the total. The driver does see
+            // his own earnings.
             'pricing' => [
                 'base_price' => (float) $this->base_price,
-                'return_fee' => (float) $this->return_fee,
+                'return_fee' => $this->when($this->isAdminViewer($request), (float) $this->return_fee),
                 'surcharge' => (float) $this->surcharge,
                 'discount_amount' => (float) $this->discount_amount,
                 'discount_code' => $this->discount_code,
                 'total_price' => (float) $this->total_price,
-                'platform_fee' => (float) $this->platform_fee,
+                'platform_fee' => $this->when($this->isAdminViewer($request), (float) $this->platform_fee),
                 'taxes' => (float) $this->taxes,
                 'final_price' => (float) $this->final_price,
-                'driver_earnings' => $this->when($this->driver_earnings, (float) $this->driver_earnings),
+                'driver_earnings' => $this->when(
+                    $this->driver_earnings && ($this->isAdminViewer($request) || $this->isDriverViewer($request)),
+                    (float) $this->driver_earnings
+                ),
+                'driver_paid_at' => $this->driver_paid_at?->toIso8601String(),
+                'payment_type' => $this->payment_type,
+                'payment_channel' => $this->payment_channel,
+                'advance_amount' => $this->when($this->advance_amount, (float) $this->advance_amount),
+                'amount_paid' => (float) $this->amount_paid,
+                'amount_due' => (float) max(0, $this->final_price - $this->amount_paid),
+                'driver_collected_at' => $this->driver_collected_at?->toIso8601String(),
+                'driver_collected_amount' => $this->when(
+                    $this->driver_collected_amount,
+                    (float) $this->driver_collected_amount
+                ),
             ],
 
             // Status
@@ -125,11 +157,23 @@ class RideResource extends JsonResource
                 'cancellation_reason' => $this->cancellation_reason,
             ]),
 
+            // Cancellation request (pending admin action)
+            'cancellation_request' => $this->when($this->cancellation_requested_at, [
+                'requested_at' => $this->cancellation_requested_at?->toIso8601String(),
+                'reason' => $this->cancellation_reason,
+            ]),
+
             // Media
             'photos' => [
                 'pickup' => $this->pickup_photo_url,
                 'dropoff' => $this->dropoff_photo_url,
             ],
+            'media' => $this->when($this->relationLoaded('media'), function () {
+                return [
+                    'start' => MediaResource::collection($this->media->where('collection_name', 'ride_start')->values()),
+                    'complete' => MediaResource::collection($this->media->where('collection_name', 'ride_complete')->values()),
+                ];
+            }),
 
             // Review
             'review' => ReviewResource::make($this->whenLoaded('review')),
@@ -138,5 +182,27 @@ class RideResource extends JsonResource
             'created_at' => $this->created_at->toIso8601String(),
             'updated_at' => $this->updated_at->toIso8601String(),
         ];
+    }
+
+    /**
+     * Whether the caller is an admin, who sees the internal breakdown.
+     */
+    private function isAdminViewer($request): bool
+    {
+        return $request->user()?->isAdmin() ?? false;
+    }
+
+    /**
+     * Whether the caller is the driver assigned to this ride.
+     *
+     * Compares against the driver_id column rather than walking the driver
+     * relation, so a collection of rides costs one profile lookup on the
+     * caller instead of a query per row.
+     */
+    private function isDriverViewer($request): bool
+    {
+        $profileId = $request->user()?->driverProfile?->id;
+
+        return $profileId !== null && $profileId === $this->driver_id;
     }
 }

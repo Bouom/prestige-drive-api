@@ -34,8 +34,15 @@ return [
     */
 
     'ride' => [
-        // Commission rate (percentage taken from driver earnings)
-        'commission_rate' => (float) env('LCP_COMMISSION_RATE', 15.0),
+        // LCP's share of the fare, as a percentage.
+        //
+        // The business rule is one third for LCP, two thirds for the driver,
+        // applied to the price the CLIENT PAYS (not the pre-VAT subtotal):
+        // a 491 € fare leaves 163,66 € to LCP.
+        //
+        // Expressed as a percentage because pricing_rules.platform_commission_rate
+        // overrides it per rule and the admin pricing screen edits a percentage.
+        'commission_rate' => (float) env('LCP_COMMISSION_RATE', 33.33),
 
         // Cancellation fee (in EUR)
         'cancellation_fee' => (float) env('LCP_CANCELLATION_FEE', 5.00),
@@ -103,6 +110,10 @@ return [
 
         // Driver payout frequency (days)
         'payout_frequency_days' => (int) env('LCP_PAYOUT_FREQUENCY_DAYS', 7),
+
+        // Bounds for client-chosen advance/deposit payments (percentage of ride total)
+        'advance_min_percent' => (float) env('LCP_ADVANCE_MIN_PERCENT', 10.0),
+        'advance_max_percent' => (float) env('LCP_ADVANCE_MAX_PERCENT', 90.0),
     ],
 
     /*
@@ -132,6 +143,10 @@ return [
         'email' => env('LCP_EMAIL_NOTIFICATIONS', true),
         'sms' => env('LCP_SMS_NOTIFICATIONS', false),
         'push' => env('LCP_PUSH_NOTIFICATIONS', false),
+
+        // Email address that receives admin event notifications (simulations, bookings,
+        // payments, cancellation requests, etc). Falls back to the first admin user if empty.
+        'admin_email' => env('LCP_ADMIN_EMAIL'),
     ],
 
     /*
@@ -176,6 +191,16 @@ return [
         'company_accounts' => env('FEATURE_COMPANY_ACCOUNTS', true),
         'referral_system' => env('FEATURE_REFERRALS', false),
         'loyalty_program' => env('FEATURE_LOYALTY', false),
+
+        // Require a card on file before a client can book, and before a
+        // driver can be approved.
+        //
+        // OFF by default: the frontend has no card-management screen yet
+        // (payments go through a Stripe Checkout redirect, and the
+        // usePaymentMethods hooks have no UI), so enabling this with the
+        // current UI would make booking and driver onboarding impossible.
+        // Turn on once the card flow exists.
+        'require_card_on_file' => env('FEATURE_REQUIRE_CARD_ON_FILE', false),
     ],
 
 ];

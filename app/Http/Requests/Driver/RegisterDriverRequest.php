@@ -33,9 +33,17 @@ class RegisterDriverRequest extends FormRequest
             'max_passengers' => ['required', 'integer', 'min:1', 'max:8'],
             'accepts_shared_rides' => ['sometimes', 'boolean'],
 
-            // Banking Information (required for payouts)
-            'iban' => ['required', 'string', 'size:34', 'regex:/^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/'],
-            'bic' => ['sometimes', 'nullable', 'string', 'size:11', 'regex:/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/'],
+            // Banking information. Required: LCP pays the driver by virement
+            // and recovers its commission by prélèvement, so the RIB is not
+            // optional.
+            //
+            // IBAN length is country-dependent (FR is 27, the longest in use
+            // is 34) — a fixed size:34 rejects every French IBAN.
+            'iban' => ['required', 'string', 'min:15', 'max:34', 'regex:/^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/'],
+
+            // BIC is 8 or 11 characters.
+            'bic' => ['sometimes', 'nullable', 'string', 'min:8', 'max:11', 'regex:/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/'],
+
             'bank_account_holder' => ['required', 'string', 'max:255'],
 
             // Bio
@@ -63,9 +71,11 @@ class RegisterDriverRequest extends FormRequest
             'max_passengers.min' => 'At least 1 passenger must be allowed.',
             'max_passengers.max' => 'Maximum 8 passengers allowed.',
             'iban.required' => 'IBAN is required for driver payouts.',
-            'iban.size' => 'IBAN must be 34 characters.',
+            'iban.min' => 'IBAN is too short.',
+            'iban.max' => 'IBAN cannot exceed 34 characters.',
             'iban.regex' => 'Invalid IBAN format.',
-            'bic.size' => 'BIC must be 11 characters.',
+            'bic.min' => 'BIC must be 8 or 11 characters.',
+            'bic.max' => 'BIC must be 8 or 11 characters.',
             'bic.regex' => 'Invalid BIC format.',
             'bank_account_holder.required' => 'Bank account holder name is required.',
             'languages.*.size' => 'Each language code must be 2 characters.',

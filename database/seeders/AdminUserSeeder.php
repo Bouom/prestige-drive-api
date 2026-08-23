@@ -49,5 +49,40 @@ class AdminUserSeeder extends Seeder
         $this->command->line("  → Name     : {$admin->full_name}");
         $this->command->line("  → Password : {$password}");
         $this->command->line("  → UUID     : {$admin->uuid}");
+
+        // ── 3. Create (or update) an additional named admin account ──────────
+        // No hardcoded fallback password: ADMIN2_PASSWORD must be set explicitly
+        // in .env before this seeder can run, so a predictable password can
+        // never be seeded by accident in production.
+        $secondEmail = env('ADMIN2_EMAIL', 'cat1014_transp@yahoo.fr');
+        $secondPassword = env('ADMIN2_PASSWORD');
+
+        if (! $secondPassword) {
+            throw new \RuntimeException(
+                'ADMIN2_PASSWORD must be set in .env before seeding the second admin account ('.$secondEmail.').'
+            );
+        }
+
+        $secondAdmin = User::updateOrCreate(
+            ['email' => $secondEmail],
+            [
+                'user_type_id' => $adminType->id,
+                'first_name' => env('ADMIN2_FIRST_NAME', 'Thierry'),
+                'last_name' => env('ADMIN2_LAST_NAME', 'Ngata'),
+                'phone' => env('ADMIN2_PHONE', '+33659724121'),
+                'password' => Hash::make($secondPassword),
+                'email_verified_at' => now(),
+                'is_active' => true,
+                'is_verified' => true,
+                'language' => 'fr',
+                'timezone' => 'Europe/Paris',
+                'country' => 'FR',
+            ]
+        );
+
+        $this->command->info("Admin account ready: {$secondAdmin->email}");
+        $this->command->line("  → Name     : {$secondAdmin->full_name}");
+        $this->command->line("  → Password : {$secondPassword}");
+        $this->command->line("  → UUID     : {$secondAdmin->uuid}");
     }
 }

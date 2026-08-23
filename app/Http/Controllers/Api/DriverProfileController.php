@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\Driver\RegisterDriverRequest;
 use App\Http\Requests\Driver\UpdateDriverProfileRequest;
+use App\Http\Resources\DriverLedgerEntryResource;
 use App\Http\Resources\DriverProfileResource;
 use App\Models\DriverProfile;
+use App\Services\DriverLedgerService;
 use App\Services\FileStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -161,5 +163,33 @@ class DriverProfileController extends BaseController
             new DriverProfileResource($driver),
             'Disponibilité mise à jour avec succès.'
         );
+    }
+
+    /**
+     * The driver's running account with LCP: balance plus the movements
+     * behind it. A negative balance is what he owes LCP.
+     */
+    public function ledger(Request $request, string $uuid, DriverLedgerService $driverLedgerService): JsonResponse
+    {
+        $driver = DriverProfile::whereHas('user', fn ($q) => $q->where('uuid', $uuid))
+            ->with(['user.paymentMethods', 'company'])
+            ->firstOrFail();
+        $this->authorize('viewEarnings', $driver);
+
+        $entries = $driver->ledgerEntries()
+            ->with('ride')
+            ->orderByDesc('occurred_at')
+            ->paginate($request->input('per_page', 25));
+
+        return $this->sendResponse([
+            // A company_employed driver's balance is settled through his
+            // company, not paid or debited to him directly — the driver
+            // needs to see that before "LCP vous doit" reads as a promise
+            // of money to his own account.
+            'settles_with' => $driver->settlementAccount(),
+            'has_payment_method' => $driver->user->paymentMethods->isNotEmpty(),
+            'summary' => $driverLedgerService->summaryFor($driver),
+            'entries' => DriverLedgerEntryResource::collection($entries)->response()->getData(true),
+        ], 'Compte chauffeur récupéré avec succès.');
     }
 }

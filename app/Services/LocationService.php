@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -220,6 +221,51 @@ class LocationService
                 'fallback' => true,
             ];
         }
+    }
+
+    /**
+     * Authoritative billable route between two points.
+     *
+     * Unlike getRoute() this always returns a usable figure: if the routing
+     * service is unreachable or answers with an error it falls back to the
+     * Haversine estimate, so pricing never has to fall back to a
+     * distance supplied by the client.
+     *
+     * Results are cached for a day, keyed on coordinates rounded to ~11 m,
+     * so repeated simulations of the same journey cost one lookup.
+     *
+     * @return array{distance_km: float, duration_minutes: int, source: string}
+     */
+    public function routeDistance(
+        float $startLat,
+        float $startLon,
+        float $endLat,
+        float $endLon
+    ): array {
+        $key = sprintf(
+            'route:%.4f,%.4f:%.4f,%.4f',
+            $startLat, $startLon, $endLat, $endLon
+        );
+
+        return Cache::remember($key, now()->addDay(), function () use ($startLat, $startLon, $endLat, $endLon) {
+            $route = $this->getRoute($startLat, $startLon, $endLat, $endLon);
+
+            if ($route && ($route['distance_km'] ?? 0) > 0) {
+                return [
+                    'distance_km' => (float) $route['distance_km'],
+                    'duration_minutes' => max(1, (int) $route['duration_minutes']),
+                    'source' => ($route['fallback'] ?? false) ? 'haversine' : 'osrm',
+                ];
+            }
+
+            // Routing unavailable — straight-line estimate rather than
+            // trusting whatever the caller claimed.
+            return [
+                'distance_km' => round($this->calculateDistance($startLat, $startLon, $endLat, $endLon), 2),
+                'duration_minutes' => max(1, $this->calculateDuration($startLat, $startLon, $endLat, $endLon)),
+                'source' => 'haversine',
+            ];
+        });
     }
 
     /**

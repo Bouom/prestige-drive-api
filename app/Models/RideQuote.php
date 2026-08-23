@@ -37,6 +37,7 @@ class RideQuote extends Model
         'converted_to_ride_id',
         'session_id',
         'guest_token',
+        'guest_email',
         'ip_address',
         'expires_at',
     ];

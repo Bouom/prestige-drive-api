@@ -3,14 +3,9 @@
 namespace App\Mail;
 
 use App\Models\Payment;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class PaymentReceiptMail extends Mailable
+class PaymentReceiptMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $payment;
 
     /**

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Resources\PaymentResource;
 use App\Models\Payment;
 use App\Models\Ride;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -14,7 +15,7 @@ use Stripe\Stripe;
 
 class PaymentController extends BaseController
 {
-    public function __construct()
+    public function __construct(private NotificationService $notificationService)
     {
         $sandbox = config('services.stripe.sandbox');
         $apiKey = $sandbox
@@ -142,9 +143,8 @@ class PaymentController extends BaseController
                     'captured_at' => now(),
                 ]);
 
-                // Update ride payment status
                 if ($payment->payable instanceof Ride) {
-                    $payment->payable->update(['payment_status' => 'paid']);
+                    $this->applyRidePayment($payment->payable, (float) $payment->amount);
                 }
 
                 DB::commit();
@@ -172,12 +172,20 @@ class PaymentController extends BaseController
             'ride_uuid' => 'required|string|exists:rides,uuid',
             'success_url' => 'required|url',
             'cancel_url' => 'required|url',
+            'amount' => 'sometimes|nullable|numeric|min:0.5',
         ]);
 
         $ride = Ride::where('uuid', $request->ride_uuid)->firstOrFail();
         $this->authorize('pay', $ride);
 
-        $amount = $ride->final_price ?? $ride->total_price ?? 0;
+        $amountDue = round((float) $ride->final_price - (float) $ride->amount_paid, 2);
+        if ($amountDue <= 0) {
+            return $this->sendError('Cette course est déjà entièrement payée.', [], 422);
+        }
+
+        // Client may pay less than the full balance (e.g. the advance/deposit amount),
+        // but never more than what remains due.
+        $amount = $request->filled('amount') ? min((float) $request->amount, $amountDue) : $amountDue;
         if ($amount <= 0) {
             return $this->sendError('Montant de la course invalide.', [], 422);
         }
@@ -256,13 +264,15 @@ class PaymentController extends BaseController
             $this->authorize('view', $payment);
 
             if ($session->payment_status === 'paid') {
-                $payment->update([
-                    'status' => 'succeeded',
-                    'captured_at' => now(),
-                ]);
+                if ($payment->status !== 'succeeded') {
+                    $payment->update([
+                        'status' => 'succeeded',
+                        'captured_at' => now(),
+                    ]);
 
-                if ($payment->payable instanceof Ride) {
-                    $payment->payable->update(['payment_status' => 'paid']);
+                    if ($payment->payable instanceof Ride) {
+                        $this->applyRidePayment($payment->payable, (float) $payment->amount);
+                    }
                 }
 
                 DB::commit();
@@ -287,6 +297,33 @@ class PaymentController extends BaseController
 
             return $this->sendError('Échec de la vérification du paiement.', ['error' => $e->getMessage()], 500);
         }
+    }
+
+    /**
+     * Apply a successful payment amount to a ride's running balance, marking it
+     * fully paid once the cumulative amount reaches the final price.
+     */
+    private function applyRidePayment(Ride $ride, float $amount): void
+    {
+        $amountPaid = round((float) $ride->amount_paid + $amount, 2);
+        $isFullyPaid = $amountPaid >= (float) $ride->final_price;
+        $ride->update([
+            'amount_paid' => $amountPaid,
+            'payment_status' => $isFullyPaid ? 'paid' : 'authorized',
+        ]);
+
+        $ride->loadMissing('customer');
+        $this->notificationService->notifyAdmin(
+            'payment_received',
+            'Paiement reçu',
+            [
+                'Client' => $ride->customer->full_name.' ('.$ride->customer->email.')',
+                'Référence course' => $ride->booking_reference,
+                'Montant payé' => number_format($amount, 2).' €',
+                'Solde restant' => number_format(max(0, (float) $ride->final_price - $amountPaid), 2).' €',
+                'Statut' => $isFullyPaid ? 'Entièrement payée' : 'Paiement partiel',
+            ]
+        );
     }
 
     /**

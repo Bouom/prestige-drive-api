@@ -2,17 +2,16 @@
 
 namespace App\Mail;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Mail\Mailable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Queue\SerializesModels;
 
-class PasswordResetCodeMail extends Mailable //implements ShouldQueue
+/**
+ * Carries a password reset code, so the queued payload is encrypted at
+ * rest in the `jobs` table.
+ */
+class PasswordResetCodeMail extends QueuedMail implements ShouldBeEncrypted
 {
-    use Queueable, SerializesModels;
-
     public $code;
 
     /**

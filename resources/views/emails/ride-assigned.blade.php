@@ -57,12 +57,12 @@
 
         <div class="info-row">
             <span class="info-label">Distance :</span>
-            <span class="info-value">{{ number_format($ride->distance_km, 1) }} km</span>
+            <span class="info-value">{{ number_format($ride->estimated_distance_km, 1) }} km</span>
         </div>
 
         <div class="info-row">
             <span class="info-label">Durée estimée :</span>
-            <span class="info-value">{{ $ride->estimated_duration_minutes }} min</span>
+            <span class="info-value">{{ $ride->estimated_duration_min }} min</span>
         </div>
 
         <div class="info-row">
@@ -109,10 +109,10 @@
             <span class="info-value">{{ $driver->phone }}</span>
         </div>
 
-        @if($driver->driverProfile && $driver->driverProfile->rating)
+        @if($driver->average_rating > 0)
         <div class="info-row">
             <span class="info-label">⭐ Note :</span>
-            <span class="info-value">{{ number_format($driver->driverProfile->rating, 1) }}/5 ({{ $driver->driverProfile->total_rides }} courses)</span>
+            <span class="info-value">{{ number_format($driver->average_rating, 1) }}/5 ({{ $driver->driverProfile->total_rides ?? 0 }} courses)</span>
         </div>
         @endif
 
@@ -123,7 +123,7 @@
 
         <div class="info-row">
             <span class="info-label">Marque et modèle :</span>
-            <span class="info-value">{{ $vehicle->brand->name ?? '' }} {{ $vehicle->model->name ?? '' }}</span>
+            <span class="info-value">{{ $vehicle->vehicleModel?->vehicleBrand?->name }} {{ $vehicle->vehicleModel?->name }}</span>
         </div>
 
         <div class="info-row">

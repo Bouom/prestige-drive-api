@@ -3,7 +3,9 @@
 use App\Http\Controllers\Api\Admin\AuditLogController;
 use App\Http\Controllers\Api\Admin\CompanyVerificationController;
 use App\Http\Controllers\Api\Admin\ContentManagementController;
+use App\Http\Controllers\Api\Admin\DriverLedgerController;
 use App\Http\Controllers\Api\Admin\DriverVerificationController;
+use App\Http\Controllers\Api\Admin\PaymentDashboardController;
 use App\Http\Controllers\Api\Admin\PricingRuleController;
 use App\Http\Controllers\Api\Admin\PrixController;
 use App\Http\Controllers\Api\Admin\PromoCodeController;
@@ -28,6 +30,7 @@ use App\Http\Controllers\Api\VehicleBrandController;
 use App\Http\Controllers\Api\VehicleController;
 use App\Http\Controllers\Api\VehicleModelController;
 use App\Http\Controllers\Api\VerificationController;
+use App\Http\Controllers\Api\ViolationController;
 use Illuminate\Support\Facades\Route;
 
 // Authentication Routes
@@ -110,10 +113,15 @@ Route::middleware('auth:api')->group(function () {
         Route::delete('/{uuid}', [RideController::class, 'destroy']);
 
         // Ride Actions
-        Route::post('/{uuid}/cancel', [RideController::class, 'cancel']);
+        Route::post('/{uuid}/cancel', [RideController::class, 'cancel']); // Admin only — executes cancellation
+        Route::post('/{uuid}/request-cancellation', [RideController::class, 'requestCancellation']); // Customer/driver
         Route::post('/{uuid}/start', [RideController::class, 'start']); // Driver only
         Route::post('/{uuid}/complete', [RideController::class, 'complete']); // Driver only
         Route::post('/{uuid}/assign', [RideController::class, 'assignDriver']); // Admin only
+        Route::get('/{uuid}/eligible-drivers', [RideController::class, 'eligibleDrivers']); // Admin only
+        Route::post('/{uuid}/mark-driver-paid', [RideController::class, 'markDriverPaid']); // Admin only
+        Route::post('/{uuid}/payment-channel', [RideController::class, 'setPaymentChannel']); // Customer/admin
+        Route::post('/{uuid}/collect', [RideController::class, 'collectPayment']); // Driver/admin
     });
 
     // --------------------------------------------------------------------
@@ -137,6 +145,16 @@ Route::middleware('auth:api')->group(function () {
         Route::put('/{uuid}', [DriverProfileController::class, 'update']);
         Route::post('/{uuid}/documents', [DriverProfileController::class, 'uploadDocument']);
         Route::patch('/{uuid}/availability', [DriverProfileController::class, 'updateAvailability']);
+        Route::get('/{uuid}/ledger', [DriverProfileController::class, 'ledger']); // Own account
+    });
+
+    // --------------------------------------------------------------------
+    // VIOLATIONS (PV)
+    // --------------------------------------------------------------------
+    Route::prefix('violations')->group(function () {
+        Route::get('/', [ViolationController::class, 'index']);
+        Route::post('/', [ViolationController::class, 'store']); // Client uploads a PV
+        Route::get('/{uuid}', [ViolationController::class, 'show']);
     });
 
     // --------------------------------------------------------------------
@@ -149,6 +167,7 @@ Route::middleware('auth:api')->group(function () {
         Route::put('/{uuid}', [CompanyController::class, 'update']);
         Route::delete('/{uuid}', [CompanyController::class, 'destroy']);
         Route::post('/{uuid}/documents', [CompanyController::class, 'uploadDocument']);
+        Route::post('/{uuid}/drivers', [CompanyController::class, 'storeDriver']);
     });
 
     // --------------------------------------------------------------------
@@ -167,6 +186,10 @@ Route::middleware('auth:api')->group(function () {
     Route::prefix('payment-methods')->group(function () {
         Route::get('/', [PaymentMethodController::class, 'index']);
         Route::post('/', [PaymentMethodController::class, 'store']);
+
+        // Save a card without charging it, via a Stripe Checkout redirect.
+        Route::post('/setup-session', [PaymentMethodController::class, 'createSetupSession']);
+        Route::post('/confirm-setup', [PaymentMethodController::class, 'confirmSetupSession']);
         Route::put('/{id}', [PaymentMethodController::class, 'update']);
         Route::delete('/{id}', [PaymentMethodController::class, 'destroy']);
         Route::post('/{id}/set-default', [PaymentMethodController::class, 'setDefault']);
@@ -220,6 +243,32 @@ Route::middleware('auth:api')->group(function () {
             Route::get('/{uuid}', [DriverVerificationController::class, 'show']);
             Route::post('/{uuid}/approve', [DriverVerificationController::class, 'approve']);
             Route::post('/{uuid}/reject', [DriverVerificationController::class, 'reject']);
+        });
+
+        // Driver Ledger (running account between LCP and each driver)
+        Route::prefix('driver-ledger')->group(function () {
+            Route::get('/', [DriverLedgerController::class, 'index']);
+            Route::get('/{uuid}', [DriverLedgerController::class, 'show']);
+            Route::post('/{uuid}', [DriverLedgerController::class, 'store']);
+            Route::patch('/{uuid}/entries/{entryId}/confirm', [DriverLedgerController::class, 'confirm']);
+            Route::delete('/{uuid}/entries/{entryId}', [DriverLedgerController::class, 'destroy']);
+        });
+
+        // Violations (PV) — verification before anything reaches the driver
+        Route::prefix('violations')->group(function () {
+            Route::post('/{uuid}/verify', [ViolationController::class, 'verify']);
+            Route::post('/{uuid}/reject', [ViolationController::class, 'reject']);
+        });
+
+        // Payments dashboard (the six "Paiements" tiles)
+        Route::prefix('payments')->group(function () {
+            Route::get('/summary', [PaymentDashboardController::class, 'summary']);
+            Route::get('/drivers/to-pay', [PaymentDashboardController::class, 'driversToPay']);
+            Route::get('/drivers/to-refund', [PaymentDashboardController::class, 'driversToRefund']);
+            Route::get('/drivers/to-debit', [PaymentDashboardController::class, 'driversToDebit']);
+            Route::get('/drivers/collected', [PaymentDashboardController::class, 'driversCollected']);
+            Route::get('/clients/to-charge', [PaymentDashboardController::class, 'clientsToCharge']);
+            Route::get('/clients/to-refund', [PaymentDashboardController::class, 'clientsToRefund']);
         });
 
         // Company Verification

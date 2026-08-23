@@ -21,6 +21,7 @@ class Ride extends Model
         'customer_id',
         'driver_id',
         'company_id',
+        'driver_company_id',
         'trip_type_id',
         'vehicle_id',
         'pickup_address',
@@ -52,13 +53,23 @@ class Ride extends Model
         'platform_fee',
         'taxes',
         'final_price',
+        'payment_type',
+        'payment_channel',
+        'advance_amount',
+        'amount_paid',
+        'driver_collected_at',
+        'driver_collected_amount',
         'driver_earnings',
+        'driver_paid_at',
+        'driver_paid_by',
         'status',
         'payment_status',
         'customer_notes',
         'driver_notes',
         'admin_notes',
         'cancellation_reason',
+        'cancellation_requested_at',
+        'cancellation_requested_by',
         'requires_date_confirmation',
         'date_confirmed_at',
         'pickup_photo_url',
@@ -76,6 +87,8 @@ class Ride extends Model
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
         'cancelled_at' => 'datetime',
+        'cancellation_requested_at' => 'datetime',
+        'driver_paid_at' => 'datetime',
         'return_scheduled_at' => 'datetime',
         'estimated_distance_km' => 'decimal:2',
         'actual_distance_km' => 'decimal:2',
@@ -90,6 +103,10 @@ class Ride extends Model
         'platform_fee' => 'decimal:2',
         'taxes' => 'decimal:2',
         'final_price' => 'decimal:2',
+        'advance_amount' => 'decimal:2',
+        'amount_paid' => 'decimal:2',
+        'driver_collected_at' => 'datetime',
+        'driver_collected_amount' => 'decimal:2',
         'driver_earnings' => 'decimal:2',
         'requires_date_confirmation' => 'boolean',
         'date_confirmed_at' => 'datetime',
@@ -129,9 +146,21 @@ class Ride extends Model
     /**
      * Get the company.
      */
+    /**
+     * The société that booked the ride, if a company booked it.
+     */
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
+    }
+
+    /**
+     * The company employing the driver who took the ride. Distinct from
+     * company(): one is who paid, the other is whose fleet drove.
+     */
+    public function driverCompany(): BelongsTo
+    {
+        return $this->belongsTo(Company::class, 'driver_company_id');
     }
 
     /**

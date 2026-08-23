@@ -3,14 +3,9 @@
 namespace App\Mail;
 
 use App\Models\Ride;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Queue\SerializesModels;
 
-class RideCompletedMail extends Mailable
+class RideCompletedMail extends QueuedMail
 {
-    use Queueable, SerializesModels;
-
     public $ride;
 
     /**
@@ -34,12 +29,11 @@ class RideCompletedMail extends Mailable
             ->view('emails.ride-completed')
             ->with([
                 'ride' => $this->ride,
-                'passenger' => $this->ride->passenger,
-                'driver' => $this->ride->driver,
-                'duration' => $this->ride->actual_duration,
-                'distance' => $this->ride->actual_distance,
+                'passenger' => $this->ride->customer,
+                'driver' => $this->ride->driver?->user,
+                'duration' => $this->ride->actual_duration_min,
+                'distance' => $this->ride->actual_distance_km,
                 'finalPrice' => $this->ride->final_price,
-                'payment' => $this->ride->payment,
             ]);
     }
 }

@@ -4,7 +4,7 @@
 
 @section('content')
 <div class="greeting">
-    Bonjour {{ $company->contact_first_name }},
+    Bonjour {{ $company->representative_name }},
 </div>
 
 <p style="font-size: 18px; color: #28a745; font-weight: 600;">
@@ -13,7 +13,7 @@
 
 <p>
     Après vérification de vos documents et de vos informations d'entreprise, nous sommes heureux
-    de vous confirmer que votre société <strong>{{ $company->name }}</strong> peut maintenant
+    de vous confirmer que votre société <strong>{{ $company->legal_name }}</strong> peut maintenant
     utiliser la plateforme <strong>LCP VTC</strong>.
 </p>
 
@@ -22,13 +22,13 @@
 
     <div class="info-row">
         <span class="info-label">Raison sociale :</span>
-        <span class="info-value"><strong>{{ $company->name }}</strong></span>
+        <span class="info-value"><strong>{{ $company->legal_name }}</strong></span>
     </div>
 
-    @if($company->siret)
+    @if($company->registration_number)
     <div class="info-row">
-        <span class="info-label">SIRET :</span>
-        <span class="info-value">{{ $company->siret }}</span>
+        <span class="info-label">N° d'immatriculation :</span>
+        <span class="info-value">{{ $company->registration_number }}</span>
     </div>
     @endif
 
@@ -43,17 +43,17 @@
 
     <div class="info-row">
         <span class="info-label">Contact principal :</span>
-        <span class="info-value">{{ $company->contact_first_name }} {{ $company->contact_last_name }}</span>
+        <span class="info-value">{{ $company->representative_name }}</span>
     </div>
 
     <div class="info-row">
         <span class="info-label">Email :</span>
-        <span class="info-value">{{ $company->contact_email }}</span>
+        <span class="info-value">{{ $company->email }}</span>
     </div>
 
     <div class="info-row">
         <span class="info-label">Téléphone :</span>
-        <span class="info-value">{{ $company->contact_phone }}</span>
+        <span class="info-value">{{ $company->phone }}</span>
     </div>
 
     <div class="divider"></div>

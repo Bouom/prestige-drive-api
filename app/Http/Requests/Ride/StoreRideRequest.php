@@ -31,9 +31,10 @@ class StoreRideRequest extends FormRequest
             // Timing (optional: if not set, the admin/team will confirm the schedule)
             'scheduled_at' => ['sometimes', 'nullable', 'date'],
 
-            // Distance & Duration (from route calculation)
-            'estimated_distance_km' => ['required', 'numeric', 'min:0', 'max:9999.99'],
-            'estimated_duration_min' => ['required', 'integer', 'min:1', 'max:1440'],
+            // Ignored if sent: taken from the quote, or measured from the
+            // coordinates when booking without one.
+            'estimated_distance_km' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:9999.99'],
+            'estimated_duration_min' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:1440'],
 
             // Passengers
             'passenger_count' => ['required', 'integer', 'min:1', 'max:8'],
@@ -47,10 +48,11 @@ class StoreRideRequest extends FormRequest
             // Company Booking
             'company_id' => ['sometimes', 'nullable', 'integer', 'exists:companies,id'],
 
-            // Pricing (passed from quote, not recalculated here)
-            'base_price' => ['sometimes', 'nullable', 'numeric', 'min:0'],
-            'total_price' => ['sometimes', 'nullable', 'numeric', 'min:0'],
-            'final_price' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            // NO price fields are accepted here. The price is derived on the
+            // server — from the stored quote when `quote_id` is given, or
+            // recomputed by PricingService otherwise. Anything a client
+            // sends for base_price / total_price / final_price /
+            // discount_amount is ignored.
 
             // Notes
             'customer_notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
@@ -58,8 +60,18 @@ class StoreRideRequest extends FormRequest
             // Payment
             'payment_method_id' => ['sometimes', 'nullable', 'integer', 'exists:payment_methods,id'],
             'discount_code' => ['sometimes', 'nullable', 'string', 'max:50'],
-            'discount_amount' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'customer_type' => ['sometimes', 'nullable', 'string', 'in:company,individual'],
+
+            // Booking payment type: no payment now, a client-chosen deposit, or full payment
+            'payment_type' => ['sometimes', 'nullable', 'string', 'in:none,advance,full'],
+
+            // How the fare is settled, as opposed to how much of it is
+            // settled up front. Cash and cheque go straight to the driver.
+            'payment_channel' => ['sometimes', 'nullable', 'string', 'in:card,cash,cheque'],
+            // The deposit is checked against the server-derived price in
+            // RideController::store(), since the client no longer supplies
+            // a total to validate against here.
+            'advance_amount' => ['required_if:payment_type,advance', 'nullable', 'numeric', 'min:0'],
 
             // Confirmation
             'requires_date_confirmation' => ['sometimes', 'boolean'],
@@ -88,8 +100,6 @@ class StoreRideRequest extends FormRequest
             'passenger_count.max' => 'Maximum 8 passengers allowed.',
             'return_scheduled_at.required_if' => 'Return time is required for round trips.',
             'return_scheduled_at.after' => 'Return time must be after pickup time.',
-            'estimated_distance_km.required' => 'Estimated distance is required.',
-            'estimated_duration_min.required' => 'Estimated duration is required.',
         ];
     }
 }

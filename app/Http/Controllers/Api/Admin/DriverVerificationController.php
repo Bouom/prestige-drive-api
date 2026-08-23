@@ -26,7 +26,7 @@ class DriverVerificationController extends BaseController
     public function index(Request $request): AnonymousResourceCollection
     {
         $query = DriverProfile::query()
-            ->with(['user', 'licenseType', 'documents']);
+            ->with(['user', 'licenseType', 'documents', 'company']);
 
         $status = $request->input('is_verified', 'pending');
         if ($status === 'pending') {
@@ -60,7 +60,7 @@ class DriverVerificationController extends BaseController
     public function show(string $uuid): JsonResponse
     {
         $driver = DriverProfile::whereHas('user', fn ($q) => $q->where('uuid', $uuid))
-            ->with(['user', 'licenseType', 'documents', 'vehicle'])
+            ->with(['user', 'licenseType', 'documents', 'vehicle', 'company'])
             ->firstOrFail();
 
         return $this->sendResponse(
@@ -75,7 +75,29 @@ class DriverVerificationController extends BaseController
     public function approve(Request $request, string $uuid): JsonResponse
     {
         $driver = DriverProfile::whereHas('user', fn ($q) => $q->where('uuid', $uuid))
+            ->with('user')
             ->firstOrFail();
+
+        // LCP recovers its commission by prélèvement when a client pays the
+        // driver directly, so an approved driver must have both a RIB and a
+        // card on file.
+        if (! $driver->iban) {
+            return $this->sendError(
+                "Ce chauffeur n'a pas renseigné son RIB (IBAN). Il ne peut pas être approuvé.",
+                [],
+                422
+            );
+        }
+
+        // Gated for the same reason as booking: no card-management screen
+        // exists yet, so enforcing this would block driver onboarding.
+        if (config('lcp.features.require_card_on_file') && ! $driver->user->paymentMethods()->exists()) {
+            return $this->sendError(
+                "Ce chauffeur n'a pas enregistré de carte bancaire. Il ne peut pas être approuvé.",
+                [],
+                422
+            );
+        }
 
         $driver->update([
             'is_verified' => true,
@@ -111,6 +133,8 @@ class DriverVerificationController extends BaseController
                 'rejected_by' => $request->user()->id,
             ]),
         ]);
+
+        $this->notificationService->sendDriverRejectedNotification($driver->user, $request->reason);
 
         return $this->sendResponse(
             new DriverProfileResource($driver->load('user')),

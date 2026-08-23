@@ -3,14 +3,14 @@
 namespace App\Notifications;
 
 use App\Models\Review;
-use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Notifications\Notification;
 
-class ReviewReceivedNotification extends Notification
+/**
+ * Email only: this is the one platform event with no dedicated Mailable.
+ * The in-app record is written by NotificationService::createNotification().
+ */
+class ReviewReceivedNotification extends QueuedNotification
 {
-    use Queueable;
-
     protected $review;
 
     /**
@@ -31,7 +31,7 @@ class ReviewReceivedNotification extends Notification
      */
     public function via($notifiable)
     {
-        return ['database', 'mail'];
+        return ['mail'];
     }
 
     /**

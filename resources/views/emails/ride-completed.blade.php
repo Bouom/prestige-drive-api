@@ -4,7 +4,7 @@
 
 @section('content')
 <div class="greeting">
-    Bonjour {{ $ride->passenger->first_name }},
+    Bonjour {{ $passenger->first_name }},
 </div>
 
 <p>
@@ -26,7 +26,7 @@
 
     <div class="info-row">
         <span class="info-label">Chauffeur :</span>
-        <span class="info-value">{{ $ride->driver->first_name }} {{ $ride->driver->last_name }}</span>
+        <span class="info-value">{{ $driver->first_name }} {{ $driver->last_name }}</span>
     </div>
 
     <div class="divider"></div>
@@ -45,12 +45,12 @@
 
     <div class="info-row">
         <span class="info-label">Distance parcourue :</span>
-        <span class="info-value">{{ number_format($ride->actual_distance_km ?? $ride->distance_km, 1) }} km</span>
+        <span class="info-value">{{ number_format($ride->actual_distance_km ?? $ride->estimated_distance_km, 1) }} km</span>
     </div>
 
     <div class="info-row">
         <span class="info-label">Durée :</span>
-        <span class="info-value">{{ $ride->actual_duration_minutes ?? $ride->estimated_duration_minutes }} minutes</span>
+        <span class="info-value">{{ $ride->actual_duration_min ?? $ride->estimated_duration_min }} minutes</span>
     </div>
 
     <div class="divider"></div>

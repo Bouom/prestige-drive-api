@@ -27,6 +27,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(\App\Services\DriverMatchingService::class);
         $this->app->singleton(\App\Services\FileStorageService::class);
         $this->app->singleton(\App\Services\NotificationService::class);
+        $this->app->singleton(\App\Services\DriverLedgerService::class);
+        $this->app->singleton(\App\Services\StripeCustomerService::class);
     }
 
     /**
@@ -60,6 +62,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(\App\Models\Review::class, \App\Policies\ReviewPolicy::class);
         Gate::policy(\App\Models\Vehicle::class, \App\Policies\VehiclePolicy::class);
         Gate::policy(\App\Models\Refund::class, \App\Policies\RefundPolicy::class);
+        Gate::policy(\App\Models\Violation::class, \App\Policies\ViolationPolicy::class);
 
         $this->registerGrants();
     }

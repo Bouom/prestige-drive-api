@@ -19,7 +19,9 @@ class AppSettingResource extends JsonResource
             'key' => $this->key,
             'value' => $this->value,
             'type' => $this->type,
-            'group' => $this->group,
+            // The column is group_name; $this->group would always be null
+            // and every setting would land in the UI's fallback group.
+            'group' => $this->group_name,
             'description' => $this->description,
             'is_public' => $this->is_public,
             'created_at' => $this->created_at->toIso8601String(),

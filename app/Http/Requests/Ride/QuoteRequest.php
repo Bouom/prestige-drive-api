@@ -27,8 +27,10 @@ class QuoteRequest extends FormRequest
             'dropoff_longitude' => ['required', 'numeric', 'between:-180,180'],
 
             // Distance & Duration
-            'estimated_distance_km' => ['required', 'numeric', 'min:0', 'max:9999.99'],
-            'estimated_duration_min' => ['required', 'integer', 'min:1', 'max:1440'],
+            // Ignored if sent: the server measures the journey from the
+            // coordinates, because distance is what the price is built on.
+            'estimated_distance_km' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:9999.99'],
+            'estimated_duration_min' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:1440'],
 
             // Vehicle (optional — one of id or name for "Autre")
             'vehicle_brand_id' => ['sometimes', 'nullable', 'integer', 'exists:vehicle_brands,id'],
@@ -46,6 +48,7 @@ class QuoteRequest extends FormRequest
             'discount_code' => ['sometimes', 'nullable', 'string', 'max:50'],
             'customer_type' => ['sometimes', 'nullable', 'string', 'in:company,individual'],
             'guest_token' => ['sometimes', 'nullable', 'string', 'max:36'],
+            'guest_email' => ['sometimes', 'nullable', 'email', 'max:255'],
         ];
     }
 
@@ -60,8 +63,6 @@ class QuoteRequest extends FormRequest
             'dropoff_latitude.required' => 'Dropoff location is required.',
             'dropoff_latitude.between' => 'Invalid dropoff latitude coordinates.',
             'dropoff_longitude.between' => 'Invalid dropoff longitude coordinates.',
-            'estimated_distance_km.required' => 'Estimated distance is required for quote calculation.',
-            'estimated_duration_min.required' => 'Estimated duration is required for quote calculation.',
             'scheduled_at.after' => 'Scheduled time must be in the future.',
         ];
     }

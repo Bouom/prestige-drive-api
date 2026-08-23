@@ -81,6 +81,14 @@ class Company extends Model
     }
 
     /**
+     * Alias of driverProfiles(), used by CompanyResource/eager-loads as 'drivers'.
+     */
+    public function drivers(): HasMany
+    {
+        return $this->driverProfiles();
+    }
+
+    /**
      * Get all vehicles owned by this company.
      */
     public function vehicles(): HasMany

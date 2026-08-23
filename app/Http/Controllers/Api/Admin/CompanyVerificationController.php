@@ -110,6 +110,8 @@ class CompanyVerificationController extends BaseController
             ]),
         ]);
 
+        $this->notificationService->sendCompanyRejectedNotification($company, $request->reason);
+
         return $this->sendResponse(
             new CompanyResource($company),
             'Société refusée.'

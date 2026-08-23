@@ -68,12 +68,20 @@ class CompanyResource extends JsonResource
             // Account Manager
             'account_manager' => UserResource::make($this->whenLoaded('accountManager')),
 
-            // Statistics
+            // Statistics — computed live from the actual relationships rather than the
+            // denormalized counter columns, which can drift (e.g. total_vehicles was
+            // never updated after creation, and total_rides was hardcoded to null).
             'statistics' => [
-                'total_rides' => null,
-                'active_drivers' => $this->active_drivers,
-                'total_drivers' => $this->total_drivers,
-                'total_vehicles' => $this->total_vehicles,
+                // Cap declared at registration — drivers_count must stay under this.
+                'declared_drivers' => (int) $this->total_drivers,
+                'total_drivers' => (int) $this->total_drivers,
+                'drivers_count' => $this->drivers()->count(),
+                'active_drivers' => $this->drivers()->where('is_verified', true)->count(),
+                'pending_drivers' => $this->drivers()->where('is_verified', false)->count(),
+                'total_vehicles' => $this->vehicles()->count(),
+                'total_rides' => $this->rides()->count(),
+                'completed_rides' => $this->rides()->where('status', 'completed')->count(),
+                'total_spent' => (float) $this->rides()->where('payment_status', 'paid')->sum('final_price'),
             ],
 
             // Balance (only for authorized users)

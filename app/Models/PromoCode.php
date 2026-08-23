@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,6 +16,7 @@ class PromoCode extends Model
         'discount_type',
         'discount_value',
         'target_type',
+        'user_id',
         'starts_at',
         'max_uses',
         'used_count',
@@ -39,6 +39,15 @@ class PromoCode extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /**
+     * Client this code was created for. Null means anyone matching
+     * `target_type` may use it.
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
     public function isValid(): bool
     {
         return $this->is_active
@@ -53,6 +62,11 @@ class PromoCode extends Model
             return false;
         }
 
+        // A personalised code belongs to one client and to nobody else.
+        if ($this->user_id !== null) {
+            return $user !== null && $user->id === $this->user_id;
+        }
+
         $target = $this->target_type;
         if ($target === 'corporate') {
             $target = 'company';
@@ -64,6 +78,7 @@ class PromoCode extends Model
 
         if ($customerType) {
             $normalizedCustomerType = $customerType === 'corporate' ? 'company' : $customerType;
+
             return $normalizedCustomerType === $target;
         }
 

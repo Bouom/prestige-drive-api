@@ -53,6 +53,9 @@ class UserResource extends JsonResource
             // Status
             'is_active' => $this->is_active,
             'is_verified' => $this->is_verified,
+            'discount_percentage' => $this->discount_percentage !== null
+                ? (float) $this->discount_percentage
+                : null,
             'email_verified' => ! is_null($this->email_verified_at),
             'phone_verified' => ! is_null($this->phone_verified_at),
 

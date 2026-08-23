@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Requests\Auth\GoogleTokenRequest;
 use App\Http\Resources\AuthTokenResource;
+use App\Models\RideQuote;
 use App\Models\User;
 use App\Models\UserType;
 use GuzzleHttp\Client;
@@ -198,6 +199,11 @@ class GoogleAuthController extends BaseController
                     $user->save();
                 }
             }
+
+            // Claim any guest simulations made with this email
+            RideQuote::where('guest_email', $user->email)
+                ->whereNull('user_id')
+                ->update(['user_id' => $user->id]);
 
             // Create Personal Access Token using Passport
             $tokenResult = $user->createToken('Google Auth Token');

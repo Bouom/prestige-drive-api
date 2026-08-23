@@ -8,22 +8,21 @@ class CompleteRideRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        // Only the assigned driver can complete the ride
-        $ride = $this->route('ride');
-
-        return $this->user() &&
-               $this->user()->driverProfile &&
-               $this->user()->driverProfile->id === $ride->driver_id;
+        // Real authorization happens via RidePolicy::complete() in the controller.
+        return $this->user() !== null;
     }
 
     public function rules(): array
     {
         return [
-            'dropoff_latitude' => ['required', 'numeric', 'between:-90,90'],
-            'dropoff_longitude' => ['required', 'numeric', 'between:-180,180'],
             'actual_distance_km' => ['required', 'numeric', 'min:0', 'max:9999.99'],
             'actual_duration_min' => ['required', 'integer', 'min:1', 'max:1440'],
-            'dropoff_photo_url' => ['sometimes', 'nullable', 'string', 'max:500', 'url'],
+
+            // Same documentation requirement as start: 4 exterior + 1 interior photo + 1 video
+            'exterior_photos' => ['required', 'array', 'size:4'],
+            'exterior_photos.*' => ['file', 'image', 'max:8192'],
+            'interior_photo' => ['required', 'file', 'image', 'max:8192'],
+            'video' => ['required', 'file', 'mimetypes:video/mp4,video/quicktime,video/webm,video/3gpp', 'max:51200'],
             'driver_notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ];
     }
@@ -31,12 +30,12 @@ class CompleteRideRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'dropoff_latitude.required' => 'Dropoff location is required to complete the ride.',
-            'dropoff_latitude.between' => 'Invalid latitude coordinates.',
-            'dropoff_longitude.required' => 'Dropoff location is required to complete the ride.',
-            'dropoff_longitude.between' => 'Invalid longitude coordinates.',
-            'actual_distance_km.required' => 'Actual distance traveled is required.',
-            'actual_duration_min.required' => 'Actual ride duration is required.',
+            'actual_distance_km.required' => 'La distance réelle parcourue est requise.',
+            'actual_duration_min.required' => 'La durée réelle de la course est requise.',
+            'exterior_photos.required' => 'Veuillez ajouter les 4 photos extérieures du véhicule.',
+            'exterior_photos.size' => 'Veuillez fournir exactement 4 photos extérieures.',
+            'interior_photo.required' => "Veuillez ajouter une photo de l'intérieur du véhicule.",
+            'video.required' => 'Veuillez ajouter une courte vidéo du véhicule.',
         ];
     }
 }
