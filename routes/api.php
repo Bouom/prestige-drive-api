@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\AuditLogController;
+use App\Http\Controllers\Api\Admin\CompanyLedgerController;
 use App\Http\Controllers\Api\Admin\CompanyVerificationController;
 use App\Http\Controllers\Api\Admin\ContentManagementController;
 use App\Http\Controllers\Api\Admin\DriverLedgerController;
@@ -248,10 +249,19 @@ Route::middleware('auth:api')->group(function () {
         // Driver Ledger (running account between LCP and each driver)
         Route::prefix('driver-ledger')->group(function () {
             Route::get('/', [DriverLedgerController::class, 'index']);
+            // Static segment must come before the {uuid} route below, or
+            // "transactions" would be captured as a driver uuid.
+            Route::get('/transactions', [DriverLedgerController::class, 'transactions']);
             Route::get('/{uuid}', [DriverLedgerController::class, 'show']);
             Route::post('/{uuid}', [DriverLedgerController::class, 'store']);
             Route::patch('/{uuid}/entries/{entryId}/confirm', [DriverLedgerController::class, 'confirm']);
             Route::delete('/{uuid}/entries/{entryId}', [DriverLedgerController::class, 'destroy']);
+        });
+
+        // Company Ledger (running account between LCP and each société)
+        Route::prefix('company-ledger')->group(function () {
+            Route::get('/', [CompanyLedgerController::class, 'index']);
+            Route::get('/{uuid}', [CompanyLedgerController::class, 'show']);
         });
 
         // Violations (PV) — verification before anything reaches the driver

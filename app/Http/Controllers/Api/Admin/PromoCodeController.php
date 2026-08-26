@@ -3,10 +3,10 @@
 namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Api\BaseController;
+use App\Http\Resources\PromoCodeResource;
 use App\Models\PromoCode;
+use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 class PromoCodeController extends BaseController
 {
@@ -15,7 +15,7 @@ class PromoCodeController extends BaseController
      */
     public function index(Request $request)
     {
-        $query = PromoCode::with('creator');
+        $query = PromoCode::with(['creator', 'user']);
 
         // Filter by active status
         if ($request->has('active')) {
@@ -27,13 +27,16 @@ class PromoCodeController extends BaseController
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('description', 'like', "%{$search}%");
+                    ->orWhere('description', 'like', "%{$search}%");
             });
         }
 
         $promoCodes = $query->orderBy('created_at', 'desc')->paginate(15);
 
-        return $this->sendResponse($promoCodes, 'Promo codes retrieved successfully.');
+        return $this->sendResponse(
+            PromoCodeResource::collection($promoCodes)->response()->getData(true),
+            'Codes promo récupérés avec succès.'
+        );
     }
 
     /**
@@ -63,7 +66,7 @@ class PromoCodeController extends BaseController
 
         // Validate discount value based on type
         if ($discountType === 'percentage' && $discountValue > 100) {
-            return $this->sendError('Percentage discount cannot exceed 100%.', [], 422);
+            return $this->sendError('La réduction en pourcentage ne peut pas dépasser 100 %.', [], 422);
         }
 
         $promoCode = PromoCode::create([
@@ -73,7 +76,7 @@ class PromoCodeController extends BaseController
             'discount_value' => $discountValue,
             'target_type' => $request->target_type === 'corporate' ? 'company' : $request->target_type,
             'user_id' => $request->filled('user_uuid')
-                ? \App\Models\User::where('uuid', $request->user_uuid)->value('id')
+                ? User::where('uuid', $request->user_uuid)->value('id')
                 : null,
             'starts_at' => $request->start_date,
             'max_uses' => $request->usage_limit,
@@ -82,7 +85,11 @@ class PromoCodeController extends BaseController
             'created_by' => auth('api')->id(),
         ]);
 
-        return $this->sendResponse($promoCode->load(['creator', 'user']), 'Promo code created successfully.', 201);
+        return $this->sendResponse(
+            new PromoCodeResource($promoCode->load(['creator', 'user'])),
+            'Code promo créé avec succès.',
+            201
+        );
     }
 
     /**
@@ -90,7 +97,10 @@ class PromoCodeController extends BaseController
      */
     public function show(PromoCode $promoCode)
     {
-        return $this->sendResponse($promoCode->load('creator'), 'Promo code retrieved successfully.');
+        return $this->sendResponse(
+            new PromoCodeResource($promoCode->load(['creator', 'user'])),
+            'Code promo récupéré avec succès.'
+        );
     }
 
     /**
@@ -114,7 +124,7 @@ class PromoCodeController extends BaseController
             $discountValue = $request->discount_value ?? $promoCode->discount_value;
 
             if ($discountType === 'percentage' && $discountValue > 100) {
-                return $this->sendError('Percentage discount cannot exceed 100%.', [], 422);
+                return $this->sendError('La réduction en pourcentage ne peut pas dépasser 100 %.', [], 422);
             }
         }
 
@@ -128,7 +138,10 @@ class PromoCodeController extends BaseController
             'expires_at',
         ]));
 
-        return $this->sendResponse($promoCode->load('creator'), 'Promo code updated successfully.');
+        return $this->sendResponse(
+            new PromoCodeResource($promoCode->load(['creator', 'user'])),
+            'Code promo mis à jour avec succès.'
+        );
     }
 
     /**
@@ -138,7 +151,10 @@ class PromoCodeController extends BaseController
     {
         $promoCode->update(['is_active' => true]);
 
-        return $this->sendResponse($promoCode, 'Promo code activated successfully.');
+        return $this->sendResponse(
+            new PromoCodeResource($promoCode->load(['creator', 'user'])),
+            'Code promo activé avec succès.'
+        );
     }
 
     /**
@@ -148,7 +164,10 @@ class PromoCodeController extends BaseController
     {
         $promoCode->update(['is_active' => false]);
 
-        return $this->sendResponse($promoCode, 'Promo code deactivated successfully.');
+        return $this->sendResponse(
+            new PromoCodeResource($promoCode->load(['creator', 'user'])),
+            'Code promo désactivé avec succès.'
+        );
     }
 
     /**
@@ -158,11 +177,11 @@ class PromoCodeController extends BaseController
     {
         // Check if promo code has been used
         if ($promoCode->used_count > 0) {
-            return $this->sendError('Cannot delete promo code that has been used.', [], 422);
+            return $this->sendError('Impossible de supprimer un code promo déjà utilisé.', [], 422);
         }
 
         $promoCode->delete();
 
-        return $this->sendResponse(null, 'Promo code deleted successfully.');
+        return $this->sendResponse(null, 'Code promo supprimé avec succès.');
     }
 }

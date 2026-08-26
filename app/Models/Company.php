@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
@@ -86,6 +87,18 @@ class Company extends Model
     public function drivers(): HasMany
     {
         return $this->driverProfiles();
+    }
+
+    /**
+     * Ledger entries belonging to drivers this company actually settles
+     * for — company_employed drivers only. An independent driver merely
+     * affiliated to this company settles personally, so his entries stay
+     * off this relation (DriverProfile::settlesWithCompany()).
+     */
+    public function ledgerEntries(): HasManyThrough
+    {
+        return $this->hasManyThrough(DriverLedgerEntry::class, DriverProfile::class)
+            ->where('driver_profiles.employment_type', 'company_employed');
     }
 
     /**

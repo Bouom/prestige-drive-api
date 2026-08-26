@@ -70,6 +70,9 @@ class RegisterRequest extends FormRequest
             'document_id_card' => ['required_if:user_type,driver', 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'document_driving_license' => ['required_if:user_type,driver', 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'document_vtc_card' => ['required_if:user_type,driver', 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+            // RIB scan — same reasoning as the iban field itself: whenever
+            // banking details are asked for, take the supporting document too.
+            'document_bank_details' => ['sometimes', 'nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'id_card_issued_at' => ['sometimes', 'nullable', 'date'],
             'id_card_expires_at' => ['sometimes', 'nullable', 'date'],
             'driving_license_issued_at' => ['sometimes', 'nullable', 'date'],

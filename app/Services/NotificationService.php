@@ -17,6 +17,7 @@ use App\Mail\RideCancelledMail;
 use App\Mail\RideCompletedMail;
 use App\Mail\RideConfirmationMail;
 use App\Mail\RideDirectPaymentMail;
+use App\Mail\SimulationCreatedMail;
 use App\Mail\ViolationForwardedMail;
 use App\Mail\WelcomeMail;
 use App\Models\Company;
@@ -25,6 +26,7 @@ use App\Models\Notification;
 use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\Ride;
+use App\Models\RideQuote;
 use App\Models\User;
 use App\Models\Violation;
 use App\Notifications\ReviewReceivedNotification;
@@ -52,6 +54,40 @@ class NotificationService
         } catch (\Exception $e) {
             Log::error('Failed to send welcome notification', [
                 'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Send the client a recap of a ride simulation, by email.
+     *
+     * Fires for both a first quote and a re-simulation. Guest quotes (no
+     * account, only a `guest_email`) get the email but no in-app
+     * notification, since `createNotification()` needs a real User.
+     */
+    public function sendSimulationCreatedNotification(RideQuote $quote, array $pricing): void
+    {
+        $recipient = $quote->user?->email ?? $quote->guest_email;
+
+        if (! $recipient) {
+            return;
+        }
+
+        try {
+            Mail::to($recipient)->send(new SimulationCreatedMail($quote, $pricing));
+
+            if ($quote->user) {
+                $this->createNotification($quote->user, [
+                    'type' => 'ride_simulation',
+                    'title' => 'Simulation de course',
+                    'message' => "Votre simulation {$quote->pickup_address} → {$quote->dropoff_address} est prête",
+                    'data' => ['quote_id' => $quote->id, 'estimated_price' => $pricing['final_total']],
+                ]);
+            }
+        } catch (\Exception $e) {
+            Log::error('Failed to send simulation created notification', [
+                'quote_id' => $quote->id,
                 'error' => $e->getMessage(),
             ]);
         }

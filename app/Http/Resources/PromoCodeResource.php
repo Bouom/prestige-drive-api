@@ -28,12 +28,21 @@ class PromoCodeResource extends JsonResource
             'expires_at' => $this->expires_at?->toIso8601String(),
             'is_valid' => $this->isValid(),
             'created_by' => $this->whenLoaded('creator', function () {
+                // User has no `name` attribute, only `full_name` — this read
+                // `->name` before, which is always null.
                 return [
                     'id' => $this->creator->id,
-                    'name' => $this->creator->name,
+                    'name' => $this->creator->full_name,
                     'email' => $this->creator->email,
                 ];
             }),
+            // The one client this code is reserved for — null means anyone
+            // matching target_type may use it. See PromoCode::isApplicableTo().
+            'user' => $this->whenLoaded('user', fn () => $this->user ? [
+                'uuid' => $this->user->uuid,
+                'full_name' => $this->user->full_name,
+                'email' => $this->user->email,
+            ] : null),
             'created_at' => $this->created_at->toIso8601String(),
             'updated_at' => $this->updated_at->toIso8601String(),
         ];

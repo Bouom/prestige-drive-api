@@ -250,8 +250,11 @@ class RideController extends BaseController
             ]
         );
 
+        $quote->load(['user', 'tripType', 'vehicleBrand', 'vehicleModel']);
+        $this->notificationService->sendSimulationCreatedNotification($quote, $pricing);
+
         return $this->sendResponse(
-            new RideQuoteResource($quote->load(['tripType', 'vehicleBrand', 'vehicleModel']), $pricing),
+            new RideQuoteResource($quote, $pricing),
             'Devis généré avec succès.'
         );
     }
@@ -325,8 +328,11 @@ class RideController extends BaseController
             'expires_at' => now()->addHours(24),
         ]);
 
+        $quote = $quote->fresh(['user', 'tripType', 'vehicleBrand', 'vehicleModel']);
+        $this->notificationService->sendSimulationCreatedNotification($quote, $pricing);
+
         return $this->sendResponse(
-            new RideQuoteResource($quote->fresh(['tripType', 'vehicleBrand', 'vehicleModel']), $pricing),
+            new RideQuoteResource($quote, $pricing),
             'Simulation mise à jour avec succès.'
         );
     }
@@ -1025,11 +1031,18 @@ class RideController extends BaseController
 
         // A cash or cheque fare is only settled at the end of the ride, so
         // it cannot be required to be paid before a driver is assigned.
+        //
+        // For a card fare, any payment method the client actually went
+        // through with counts as "respected" — paid in full, or paid the
+        // 1/3 deposit (payment_status 'authorized', not yet 'paid'). Only
+        // a ride with no payment step completed at all blocks assignment.
         $isDirectPayment = in_array($ride->payment_channel, ['cash', 'cheque'], true);
+        $hasRespectedPaymentMethod = $isDirectPayment
+            || in_array($ride->payment_status, ['paid', 'authorized'], true);
 
-        if (! $isDirectPayment && $ride->payment_status !== 'paid') {
+        if (! $hasRespectedPaymentMethod) {
             return $this->sendError(
-                "Cette course doit être entièrement payée avant qu'un chauffeur puisse y être assigné.",
+                "Cette course doit être payée (en totalité ou par acompte) avant qu'un chauffeur puisse y être assigné.",
                 [],
                 422
             );

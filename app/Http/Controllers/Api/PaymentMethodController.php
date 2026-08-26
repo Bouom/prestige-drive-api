@@ -97,7 +97,9 @@ class PaymentMethodController extends BaseController
                 'mode' => 'setup',
                 'payment_method_types' => ['card'],
                 'customer' => $this->stripeCustomerService->customerIdFor($request->user()),
-                'success_url' => $request->success_url.'?setup_session_id={CHECKOUT_SESSION_ID}',
+                'success_url' => $request->success_url
+                    .(str_contains($request->success_url, '?') ? '&' : '?')
+                    .'setup_session_id={CHECKOUT_SESSION_ID}',
                 'cancel_url' => $request->cancel_url,
                 'metadata' => [
                     'user_id' => $request->user()->id,

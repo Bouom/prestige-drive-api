@@ -48,6 +48,8 @@ class RideQuote extends Model
         'dropoff_latitude' => 'decimal:8',
         'dropoff_longitude' => 'decimal:8',
         'is_round_trip' => 'boolean',
+        'scheduled_at' => 'datetime',
+        'return_scheduled_at' => 'datetime',
         'estimated_distance_km' => 'decimal:2',
         'estimated_price' => 'decimal:2',
         'discount_amount' => 'decimal:2',

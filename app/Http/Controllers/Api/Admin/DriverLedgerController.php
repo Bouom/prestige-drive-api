@@ -90,6 +90,46 @@ class DriverLedgerController extends BaseController
     }
 
     /**
+     * Every ledger movement across every driver — paid or not, confirmed
+     * or pending, everyone. "À régler" only ever shows what's outstanding
+     * right now (a paid driver drops off "Payer les chauffeurs" the moment
+     * his balance nets to zero); this is the full trail behind it, so
+     * "did we already pay this driver last month" has an answer.
+     *
+     * @tags Admin - Driver Ledger
+     *
+     * @authenticated
+     */
+    public function transactions(Request $request): JsonResponse
+    {
+        $entries = DriverLedgerEntry::query()
+            ->with(['driverProfile.user', 'driverProfile.company', 'ride', 'recordedBy'])
+            ->when($request->filled('type'), fn ($q) => $q->where('type', $request->type))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+            ->when($request->filled('driver_uuid'), fn ($q) => $q->whereHas(
+                'driverProfile.user',
+                fn ($uq) => $uq->where('uuid', $request->driver_uuid)
+            ))
+            ->when($request->filled('from'), fn ($q) => $q->where('occurred_at', '>=', $request->from))
+            ->when($request->filled('to'), fn ($q) => $q->where('occurred_at', '<=', $request->to))
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $search = $request->search;
+                $q->whereHas('driverProfile.user', function ($uq) use ($search) {
+                    $uq->where('first_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
+            })
+            ->orderByDesc('occurred_at')
+            ->paginate($request->input('per_page', 25));
+
+        return $this->sendResponse(
+            DriverLedgerEntryResource::collection($entries)->response()->getData(true),
+            'Transactions récupérées avec succès.'
+        );
+    }
+
+    /**
      * Show one driver's ledger: balance plus the movements behind it.
      *
      * @tags Admin - Driver Ledger

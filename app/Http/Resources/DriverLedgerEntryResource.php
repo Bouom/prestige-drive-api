@@ -37,6 +37,14 @@ class DriverLedgerEntryResource extends JsonResource
                 'uuid' => $this->recordedBy->uuid,
                 'full_name' => $this->recordedBy->full_name,
             ]),
+            // Only set for the cross-driver transaction log — a single
+            // driver's own ledger (GET .../driver-ledger/{uuid}) already
+            // gives his identity once, in the parent response.
+            'driver' => $this->whenLoaded('driverProfile', fn () => [
+                'uuid' => $this->driverProfile->user->uuid,
+                'full_name' => $this->driverProfile->user->full_name,
+                'settles_with' => $this->driverProfile->settlementAccount(),
+            ]),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
     }

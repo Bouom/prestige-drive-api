@@ -115,6 +115,7 @@ class AuthController extends BaseController
             'document_id_card' => ['type' => 'id_card', 'issued' => 'id_card_issued_at', 'expires' => 'id_card_expires_at'],
             'document_driving_license' => ['type' => 'driving_license', 'issued' => 'driving_license_issued_at', 'expires' => 'driving_license_expires_at'],
             'document_vtc_card' => ['type' => 'vtc_card', 'issued' => 'vtc_card_issued_at', 'expires' => 'vtc_card_expires_at'],
+            'document_bank_details' => ['type' => 'bank_details', 'issued' => null, 'expires' => null],
         ];
 
         foreach ($documentMap as $fileField => $meta) {
@@ -126,8 +127,8 @@ class AuthController extends BaseController
                         $driver,
                         $docType->id,
                         [
-                            'issued_at' => $request->input($meta['issued']),
-                            'expires_at' => $request->input($meta['expires']),
+                            'issued_at' => $meta['issued'] ? $request->input($meta['issued']) : null,
+                            'expires_at' => $meta['expires'] ? $request->input($meta['expires']) : null,
                         ]
                     );
                 }
