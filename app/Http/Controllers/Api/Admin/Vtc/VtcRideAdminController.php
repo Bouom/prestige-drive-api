@@ -240,13 +240,14 @@ class VtcRideAdminController extends BaseController
             return $this->sendError('Retirez d\'abord le chauffeur actuel.', [], 422);
         }
 
-        app(\App\Services\VtcDispatchService::class)->stop($ride);
-
         try {
             $this->marketplace->assign($ride, $provider, $vehicle, $request->user());
         } catch (DomainException $e) {
             return $this->sendError($e->getMessage(), [], 422);
         }
+
+        // Only once the assignment holds: a refused one must not cancel the search.
+        app(\App\Services\VtcDispatchService::class)->stop($ride->fresh());
 
         AuditLogger::log('vtc.ride.assigned', "Attribution de la course VTC {$ride->booking_reference} à ".$provider->displayName(), $ride, tags: ['vtc', 'ride']);
 

@@ -116,8 +116,10 @@ class VtcDispatchService
 
             $ride = VtcRide::whereKey($offer->vtc_ride_id)->lockForUpdate()->firstOrFail();
             if ($ride->status !== 'awaiting_driver' || $ride->driver_id) {
+                // Retire the offer; the refusal is thrown after the commit, or it would roll this back.
                 $offer->update(['response' => 'cancelled', 'responded_at' => now()]);
-                throw new DomainException('Cette course n\'est plus disponible.');
+
+                return null;
             }
 
             $vehicle = $offer->vehicle ?? $provider->selectedVehicle;
@@ -130,6 +132,10 @@ class VtcDispatchService
 
             return $ride;
         });
+
+        if (! $ride) {
+            throw new DomainException('Cette course n\'est plus disponible.');
+        }
 
         $this->marketplace->afterAssignment($ride, 'Course VTC immédiate acceptée');
 

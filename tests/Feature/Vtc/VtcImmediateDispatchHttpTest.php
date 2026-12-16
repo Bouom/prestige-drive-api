@@ -759,4 +759,49 @@ class VtcImmediateDispatchHttpTest extends TestCase
         $this->as($this->client)->postJson("/api/vtc/rides/{$ride->uuid}/cancel")->assertOk();
         $this->assertSame(0, VtcClientCharge::count());
     }
+
+    // ------------------------------------------------------------ review fixes
+
+    public function test_a_refused_admin_assignment_leaves_the_dispatch_untouched(): void
+    {
+        $offered = $this->driver(1.0);
+        $blocked = $this->driver(2.0);
+        VtcProviderProfile::where('driver_profile_id', $blocked->driverProfile->id)->update(['status' => 'blocked']);
+        $ride = $this->bookImmediate();
+        $this->assertCount(1, $this->offerIds($offered));
+
+        $provider = VtcProviderProfile::where('driver_profile_id', $blocked->driverProfile->id)->firstOrFail();
+        $this->as($this->admin)->postJson("/api/admin/vtc/rides/{$ride->uuid}/assign", ['provider_id' => $provider->uuid])
+            ->assertStatus(422);
+
+        // The search for a driver carries on: the first driver still holds his offer.
+        $this->assertCount(1, $this->offerIds($offered));
+        $this->assertNotNull($ride->fresh()->dispatch_status);
+    }
+
+    public function test_an_unpaid_ride_cannot_be_given_a_driver_by_an_admin(): void
+    {
+        $driver = $this->driver(1.0);
+        $ride = $this->bookImmediate();
+        $ride->update(['status' => 'pending_payment', 'dispatch_status' => null]);
+        $provider = VtcProviderProfile::where('driver_profile_id', $driver->driverProfile->id)->firstOrFail();
+
+        $this->as($this->admin)->postJson("/api/admin/vtc/rides/{$ride->uuid}/assign", ['provider_id' => $provider->uuid])
+            ->assertStatus(422);
+
+        $this->assertSame('pending_payment', $ride->fresh()->status);
+        $this->assertNull($ride->fresh()->driver_id);
+    }
+
+    public function test_accepting_an_offer_for_a_ride_no_longer_open_retires_the_offer(): void
+    {
+        $driver = $this->driver(1.0);
+        $ride = $this->bookImmediate();
+        $offerId = $this->onlyOffer($driver);
+        $ride->update(['status' => 'on_hold']);
+
+        $this->as($driver)->postJson(self::DRIVER."/offers/{$offerId}/accept")->assertStatus(409);
+
+        $this->assertSame([], $this->offerIds($driver));
+    }
 }

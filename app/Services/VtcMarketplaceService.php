@@ -199,6 +199,9 @@ class VtcMarketplaceService
 
         DB::transaction(function () use ($ride, $provider, $vehicle, $admin) {
             $ride = VtcRide::whereKey($ride->id)->lockForUpdate()->firstOrFail();
+            if (! in_array($ride->status, ['awaiting_driver', 'on_hold'], true) || $ride->driver_id) {
+                throw new DomainException('Cette course ne peut plus être attribuée.');
+            }
             $this->attach($ride, $provider, $vehicle, $admin, 'Course attribuée par l\'administration à '.$provider->displayName());
         });
 
