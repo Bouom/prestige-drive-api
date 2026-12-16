@@ -86,9 +86,14 @@ class VtcAccountingService
 
         DB::transaction(function () use ($claim, $ride, $amount, $chargeClient) {
             if ($amount > 0) {
-                $this->ledger->recordForVtcRide($ride, 'driver_refund', $amount, [
-                    'notes' => 'Réclamation acceptée ('.VtcDriverClaim::TYPE_LABELS[$claim->type].") — {$ride->booking_reference}",
-                ]);
+                // One row per claim: a ride can carry several accepted claims, and
+                // the (vtc_ride_id, type) key would silently drop the second.
+                if ($ride->driver_id) {
+                    $this->ledger->recordManual($ride->driver, 'driver_refund', $amount, null, [
+                        'service_line' => 'vtc',
+                        'notes' => 'Réclamation acceptée ('.VtcDriverClaim::TYPE_LABELS[$claim->type].") — {$ride->booking_reference}",
+                    ]);
+                }
             }
 
             if ($chargeClient && $amount > 0) {

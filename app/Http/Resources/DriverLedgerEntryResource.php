@@ -20,6 +20,7 @@ class DriverLedgerEntryResource extends JsonResource
         return [
             'id' => $this->id,
             'type' => $this->type,
+            'service_line' => $this->service_line,
             'amount' => (float) $this->amount,
             'direction' => (float) $this->amount >= 0 ? 'to_driver' : 'to_platform',
             'currency' => $this->currency,

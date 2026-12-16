@@ -75,6 +75,8 @@ class VtcMadService
             return $request;
         });
 
+        $request->refresh();
+
         $this->notifications->notifyAdmin('vtc_mad_request', 'Demande de mise à disposition', [
             'Référence' => $request->reference,
             'Client' => "{$request->contact_name} — {$request->email} — {$request->phone}",

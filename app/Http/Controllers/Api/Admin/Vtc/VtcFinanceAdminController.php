@@ -10,6 +10,7 @@ use App\Services\FileStorageService;
 use App\Services\NotificationService;
 use App\Services\VtcAccountingService;
 use DomainException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -81,25 +82,34 @@ class VtcFinanceAdminController extends BaseController
             'response' => 'required_if:decision,reject|nullable|string|max:2000',
         ]);
 
-        $claim = VtcDriverClaim::with(['ride', 'provider.driverProfile.user'])->where('uuid', $uuid)->firstOrFail();
-        if ($claim->status !== 'submitted') {
-            return $this->sendError('Cette réclamation a déjà été traitée.', [], 422);
-        }
-
         $accept = $request->decision === 'accept';
         $amount = $accept ? (float) $request->amount : null;
 
-        if ($accept) {
-            $this->accounting->grantClaim($claim, $amount, $request->boolean('charge_client'));
-        }
+        // Locked so two admins cannot decide (and pay) the same claim twice.
+        $claim = DB::transaction(function () use ($request, $uuid, $accept, $amount) {
+            $claim = VtcDriverClaim::with(['ride', 'provider.driverProfile.user'])->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+            if ($claim->status !== 'submitted') {
+                return null;
+            }
 
-        $claim->update([
-            'status' => $accept ? 'accepted' : 'rejected',
-            'amount_granted' => $amount,
-            'admin_response' => $request->response,
-            'decided_by' => $request->user()->id,
-            'decided_at' => now(),
-        ]);
+            if ($accept) {
+                $this->accounting->grantClaim($claim, $amount, $request->boolean('charge_client'));
+            }
+
+            $claim->update([
+                'status' => $accept ? 'accepted' : 'rejected',
+                'amount_granted' => $amount,
+                'admin_response' => $request->response,
+                'decided_by' => $request->user()->id,
+                'decided_at' => now(),
+            ]);
+
+            return $claim;
+        });
+
+        if (! $claim) {
+            return $this->sendError('Cette réclamation a déjà été traitée.', [], 422);
+        }
 
         AuditLogger::log('vtc.claim.'.($accept ? 'accepted' : 'rejected'), "Réclamation VTC {$claim->ride?->booking_reference}", $claim, tags: ['vtc', 'claims']);
 

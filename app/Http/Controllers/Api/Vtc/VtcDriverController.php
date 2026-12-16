@@ -482,7 +482,7 @@ class VtcDriverController extends BaseController
                 $this->files->uploadFile($photo, $claim, 'vtc_claim');
             }
 
-            return $claim;
+            return $claim->refresh();
         });
 
         $this->notifications->notifyAdmin('vtc_driver_claim', 'Réclamation d\'un chauffeur VTC', [

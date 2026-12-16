@@ -118,6 +118,14 @@ class VtcMadController extends BaseController
             return $this->sendError('Connectez-vous avec l\'adresse e-mail utilisée pour la demande.', [], 403);
         }
 
+        if (config('lcp.vtc.require_card_on_file') && ! $request->user()->paymentMethods()->exists()) {
+            return $this->sendError(
+                'Vous devez enregistrer une carte bancaire avant de réserver, même pour un paiement en espèces.',
+                ['code' => 'card_required'],
+                422
+            );
+        }
+
         try {
             $ride = $this->mad->accept($mad, $request->user(), $request->payment_channel);
         } catch (DomainException $e) {

@@ -140,9 +140,12 @@ class DriverLedgerController extends BaseController
     {
         $driver = $this->resolveDriver($uuid);
 
+        $serviceLine = in_array($request->service_line, ['lcp', 'vtc'], true) ? $request->service_line : null;
+
         $entries = $driver->ledgerEntries()
             ->with(['ride', 'recordedBy'])
             ->when($request->filled('type'), fn ($q) => $q->where('type', $request->type))
+            ->when($serviceLine, fn ($q) => $q->where('service_line', $serviceLine))
             ->orderByDesc('occurred_at')
             ->paginate($request->input('per_page', 25));
 
@@ -154,7 +157,7 @@ class DriverLedgerController extends BaseController
                 'iban' => $driver->iban,
             ],
             'settles_with' => $driver->settlementAccount(),
-            'summary' => $this->driverLedgerService->summaryFor($driver),
+            'summary' => $this->driverLedgerService->summaryFor($driver, $serviceLine),
             'entries' => DriverLedgerEntryResource::collection($entries)->response()->getData(true),
         ], 'Compte chauffeur récupéré avec succès.');
     }

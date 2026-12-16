@@ -180,8 +180,11 @@ class DriverProfileController extends BaseController
             ->firstOrFail();
         $this->authorize('viewEarnings', $driver);
 
+        $serviceLine = in_array($request->service_line, ['lcp', 'vtc'], true) ? $request->service_line : null;
+
         $entries = $driver->ledgerEntries()
             ->with('ride')
+            ->when($serviceLine, fn ($q) => $q->where('service_line', $serviceLine))
             ->orderByDesc('occurred_at')
             ->paginate($request->input('per_page', 25));
 
@@ -192,7 +195,7 @@ class DriverProfileController extends BaseController
             // of money to his own account.
             'settles_with' => $driver->settlementAccount(),
             'has_payment_method' => $driver->user->paymentMethods->isNotEmpty(),
-            'summary' => $driverLedgerService->summaryFor($driver),
+            'summary' => $driverLedgerService->summaryFor($driver, $serviceLine),
             'entries' => DriverLedgerEntryResource::collection($entries)->response()->getData(true),
         ], 'Compte chauffeur récupéré avec succès.');
     }
