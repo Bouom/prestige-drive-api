@@ -94,6 +94,9 @@ class VtcMarketplaceService
             ->orderBy('scheduled_at')
             ->get()
             ->filter(fn (VtcRide $ride) => $this->withinReach($provider, $ride))
+            // Only rides the vehicle of the day can carry are offered (spec §5.7);
+            // mise à disposition rides stay visible, locked.
+            ->filter(fn (VtcRide $ride) => ! $vehicle || $ride->ride_type === 'mad' || $this->vehicleReasons($vehicle, $ride) === [])
             ->map(function (VtcRide $ride) use ($provider, $vehicle, $madRequested) {
                 // Mise à disposition: visible but locked — requested by reference, assigned by admin.
                 if ($ride->ride_type === 'mad') {
@@ -250,6 +253,23 @@ class VtcMarketplaceService
      */
     public function blockers(VtcProviderProfile $provider, VtcVehicleProfile $vehicle, VtcRide $ride): array
     {
+        $reasons = $this->vehicleReasons($vehicle, $ride);
+
+        if ($conflict = $this->scheduling->conflict($provider->driverProfile, $ride)) {
+            $reasons[] = $conflict['message'];
+        }
+
+        return $reasons;
+    }
+
+    /**
+     * Why the vehicle itself cannot carry the ride: validation, category,
+     * requested brand, seats and luggage.
+     *
+     * @return string[]
+     */
+    private function vehicleReasons(VtcVehicleProfile $vehicle, VtcRide $ride): array
+    {
         $reasons = [];
         $car = $vehicle->vehicle;
 
@@ -267,10 +287,6 @@ class VtcMarketplaceService
         }
         if ($car && $car->luggage_capacity !== null && ($ride->luggage_cabin + $ride->luggage_hold) > $car->luggage_capacity) {
             $reasons[] = 'Votre véhicule ne peut pas prendre tous les bagages.';
-        }
-
-        if ($conflict = $this->scheduling->conflict($provider->driverProfile, $ride)) {
-            $reasons[] = $conflict['message'];
         }
 
         return $reasons;

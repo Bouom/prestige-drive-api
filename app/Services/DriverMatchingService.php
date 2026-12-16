@@ -253,30 +253,18 @@ class DriverMatchingService
         }
 
         // The same driver may also be booked on the VTC service.
-        return $this->findOverlappingVtcRide($driver, $ride, $marginMinutes);
+        return $this->findOverlappingVtcRide($driver, $ride);
     }
 
     /**
-     * A VTC ride of this driver overlapping the LCP ride (same margin), so a
-     * driver working both services is never double-booked.
+     * A VTC ride of this driver that the LCP ride would collide with, so a
+     * driver working both services is never double-booked. Mixed pairs follow
+     * the VTC spacing rule (2 h or the travel time, same-place exception),
+     * not the LCP margin (vtc_spec.md R5).
      */
-    public function findOverlappingVtcRide(DriverProfile $driver, Ride $ride, int $marginMinutes = 30): ?VtcRide
+    public function findOverlappingVtcRide(DriverProfile $driver, Ride $ride): ?VtcRide
     {
-        [$start, $end] = $this->rideTimeWindow($ride);
-        $scheduling = app(VtcSchedulingService::class);
-
-        $vtcRides = VtcRide::where('driver_id', $driver->id)
-            ->whereIn('status', [...VtcRide::DRIVER_ASSIGNED_STATUSES, 'in_progress'])
-            ->get();
-
-        foreach ($vtcRides as $other) {
-            $window = $scheduling->window($other);
-            if ($start->lt($window['end']->copy()->addMinutes($marginMinutes)) && $end->gt($window['start']->copy()->subMinutes($marginMinutes))) {
-                return $other;
-            }
-        }
-
-        return null;
+        return app(VtcSchedulingService::class)->vtcRideClashingWith($driver, $ride);
     }
 
     /**

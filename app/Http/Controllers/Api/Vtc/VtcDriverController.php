@@ -218,8 +218,15 @@ class VtcDriverController extends BaseController
         }
 
         if ($request->has('online')) {
-            if ($request->boolean('online') && ! $provider->fresh()->selected_vtc_vehicle_profile_id) {
-                return $this->sendError('Choisissez votre véhicule avant de passer en ligne.', [], 422);
+            if ($request->boolean('online')) {
+                $selected = $provider->fresh()->selectedVehicle;
+                if (! $selected) {
+                    return $this->sendError('Choisissez votre véhicule avant de passer en ligne.', [], 422);
+                }
+                // The vehicle may have lost its validation since it was chosen.
+                if (! $this->marketplace->vehiclesFor($provider)->contains('id', $selected->id)) {
+                    return $this->sendError('Votre véhicule n\'est plus validé pour le service VTC. Choisissez un autre véhicule.', [], 422);
+                }
             }
             $provider->update([
                 'is_online' => $request->boolean('online'),

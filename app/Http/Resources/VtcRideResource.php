@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Models\VtcRide;
+use App\Support\VtcNavigationLinks;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -102,6 +104,11 @@ class VtcRideResource extends JsonResource
                 'license_plate' => $this->when($contactsOpen || $isDriver, $this->vehicle->license_plate),
             ] : null),
             'contacts_available' => $contactsOpen,
+            // Waze / Google Maps / Plans / Mappy hand-off, for the driver only while the ride is on.
+            'navigation' => $this->when(
+                $isDriver && in_array($this->status, [...VtcRide::DRIVER_ASSIGNED_STATUSES, 'in_progress'], true),
+                fn () => VtcNavigationLinks::for($this->resource)
+            ),
 
             'confirmed_at' => $this->confirmed_at?->toIso8601String(),
             'accepted_at' => $this->accepted_at?->toIso8601String(),

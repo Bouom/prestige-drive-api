@@ -84,26 +84,54 @@ class VtcSchedulingService
         $new = $this->window($ride);
 
         foreach ($this->commitments($driver, $ride) as $other) {
-            if ($new['end']->lte($other['start'])) {
-                $gap = $this->requiredGap($new['dropoff'], $other['pickup']);
-                if ($new['end']->copy()->addMinutes($gap)->gt($other['start'])) {
-                    return $this->explain($other, $gap);
-                }
-            } elseif ($new['start']->gte($other['end'])) {
-                $gap = $this->requiredGap($other['dropoff'], $new['pickup']);
-                if ($other['end']->copy()->addMinutes($gap)->gt($new['start'])) {
-                    return $this->explain($other, $gap);
-                }
-            } else {
-                return [
-                    'reference' => $other['reference'],
-                    'service' => $other['service'],
-                    'message' => "Chevauche la course {$other['reference']}.",
-                ];
+            if ($this->clashes($new, $other, $gap)) {
+                return $gap === null
+                    ? ['reference' => $other['reference'], 'service' => $other['service'], 'message' => "Chevauche la course {$other['reference']}."]
+                    : $this->explain($other, $gap);
             }
         }
 
         return null;
+    }
+
+    /**
+     * A VTC ride of the driver that an LCP ride would collide with under the
+     * same spacing rule (vtc_spec.md R5: mixed LCP / VTC pairs follow the VTC
+     * rule; LCP-vs-LCP keeps its own 30 min margin).
+     */
+    public function vtcRideClashingWith(DriverProfile $driver, Ride $ride): ?VtcRide
+    {
+        $new = $this->window($ride);
+
+        return VtcRide::where('driver_id', $driver->id)
+            ->whereIn('status', [...VtcRide::DRIVER_ASSIGNED_STATUSES, 'in_progress'])
+            ->get()
+            ->first(fn (VtcRide $other) => $this->clashes($new, $this->window($other), $gap));
+    }
+
+    /**
+     * Whether two windows break the spacing rule. `$gap` is set to the minutes
+     * required between them, or null when they overlap outright.
+     *
+     * @param  array{start: Carbon, end: Carbon, pickup: array, dropoff: array}  $new
+     * @param  array{start: Carbon, end: Carbon, pickup: array, dropoff: array}  $other
+     */
+    private function clashes(array $new, array $other, ?int &$gap = null): bool
+    {
+        $gap = null;
+
+        if ($new['end']->lte($other['start'])) {
+            $gap = $this->requiredGap($new['dropoff'], $other['pickup']);
+
+            return $new['end']->copy()->addMinutes($gap)->gt($other['start']);
+        }
+        if ($new['start']->gte($other['end'])) {
+            $gap = $this->requiredGap($other['dropoff'], $new['pickup']);
+
+            return $other['end']->copy()->addMinutes($gap)->gt($new['start']);
+        }
+
+        return true;
     }
 
     /**
