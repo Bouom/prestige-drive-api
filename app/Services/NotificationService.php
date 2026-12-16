@@ -183,7 +183,9 @@ class NotificationService
     public function notifyActiveDriversRideAvailable(Ride $ride, ?string $customMessage = null, ?int $excludeDriverUserId = null): void
     {
         try {
+            // Blocked drivers (expired document, admin block) cannot claim: do not tempt them.
             $drivers = DriverProfile::where('is_verified', true)
+                ->operational()
                 ->whereHas('user', function ($q) use ($excludeDriverUserId) {
                     $q->where('is_active', true);
                     if ($excludeDriverUserId) {
