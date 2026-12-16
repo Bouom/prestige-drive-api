@@ -105,6 +105,9 @@ Route::put('/rides/quote/{id}', [RideController::class, 'updateQuote']);
 Route::get('/rides/quote/{id}', [RideController::class, 'showQuote']);
 Route::get('/payments/config', [PaymentController::class, 'config']);
 
+// Stripe server-to-server events (signature-verified, no login, not gated by the VTC flag)
+Route::post('/stripe/webhook', [\App\Http\Controllers\Api\StripeWebhookController::class, 'handle']);
+
 // Page visit — sent by the browser only after cookie consent
 Route::post('/activity/page-view', [ActivityController::class, 'pageView'])->middleware('throttle:60,1');
 

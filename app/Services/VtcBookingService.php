@@ -196,9 +196,37 @@ class VtcBookingService
     }
 
     /**
+     * Apply a payment Stripe reports as captured. The one place that does it,
+     * shared by the browser return (verify), the Stripe webhook and the
+     * unpaid-release safety net, so whichever arrives first wins and the
+     * others change nothing.
+     *
+     * @return bool true when this call applied the money, false when it had already been applied
+     */
+    public function settleCapturedPayment(Payment $payment): bool
+    {
+        return DB::transaction(function () use ($payment) {
+            $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+
+            // Already applied. (A payment marked succeeded by the generic LCP
+            // /payments/verify-checkout endpoint was never applied to the VTC
+            // ride, which is then still pending_payment: apply it here.)
+            if ($payment->status === 'succeeded' && $payment->payable->status !== 'pending_payment') {
+                return false;
+            }
+
+            $payment->update(['status' => 'succeeded', 'captured_at' => now()]);
+            $this->applyPayment($payment->payable, (float) $payment->amount);
+
+            return true;
+        });
+    }
+
+    /**
      * Ask Stripe about the Checkout sessions opened for a ride and apply the
      * ones that were paid but never confirmed (the client closed the tab
-     * before the redirect, and there is no webhook).
+     * before the redirect). The Stripe webhook is the primary path; this is the
+     * safety net for a webhook that never arrived.
      *
      * @return 'paid'|'unpaid'|'unknown' unknown = Stripe unreachable: do not conclude anything
      */
@@ -232,14 +260,7 @@ class VtcBookingService
                 continue;
             }
 
-            DB::transaction(function () use ($payment) {
-                $payment = Payment::whereKey($payment->id)->lockForUpdate()->first();
-                if ($payment->status === 'succeeded') {
-                    return;
-                }
-                $payment->update(['status' => 'succeeded', 'captured_at' => now()]);
-                $this->applyPayment($payment->payable, (float) $payment->amount);
-            });
+            $this->settleCapturedPayment($payment);
             $result = 'paid';
         }
 

@@ -290,6 +290,10 @@ Second service line, specified in `../vtc_spec.md`. Isolated from the driver-onl
 - **Étapes**: `stops` json on `vtc_quotes` / `vtc_rides`; `VtcQuoteController::billableTrip()` sums `routeDistance` over each leg. `VtcQuote::pricingTrip()` is the single trip shape used at simulation, selection and booking.
 - **`vtc:process-rides`** (every 5 min): releases unpaid card bookings after `LCP_VTC_PENDING_PAYMENT_TTL`, sends T-24 h contact details (`details_sent_at`), T-12 h reminders or a no-driver admin alert. Each step stamps its column — idempotent. `VtcRideResource` hides contacts until `details_sent_at`.
 
+### Stripe Webhook
+
+`POST /api/stripe/webhook` (`StripeWebhookController`, public, outside the VTC flag). The signature is verified with `STRIPE_WEBHOOK_SECRET` (503 while unset, 400 on a bad or stale signature). On `checkout.session.completed` / `async_payment_succeeded` with `payment_status = paid` it applies **VTC** payments through `VtcBookingService::settleCapturedPayment()`, the single place shared with the browser return (`/vtc/payments/verify`) and `settlePaidCheckouts()` (the `vtc:process-rides` safety net), so whichever arrives first wins and none can double-count. Other events and LCP sessions are acknowledged (200) and ignored; a processing error answers 500 so Stripe retries. Payment on an already-cancelled VTC ride raises the `vtc_payment_on_cancelled_ride` admin alert.
+
 ### Staff Roles (whole platform)
 
 Six roles in `users.metadata.employee_role`, defined in `App\Support\AdminRoles` (vtc_spec.md §8.2): `admin` (A), `director` (B), `developer` (C), `accounting` (D), `network_manager` (E), `employee` (F). An admin without a role is A, so legacy admins keep everything; a legacy `employee` keeps its `allowed_menus` (narrowing F's areas).

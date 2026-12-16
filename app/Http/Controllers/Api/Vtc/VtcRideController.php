@@ -237,19 +237,7 @@ class VtcRideController extends BaseController
             return $this->sendError('Paiement non complété.', ['status' => $session->payment_status], 422);
         }
 
-        DB::transaction(function () use ($payment) {
-            $payment = Payment::whereKey($payment->id)->lockForUpdate()->first();
-
-            // Already applied. (A payment marked succeeded by the generic LCP
-            // /payments/verify-checkout endpoint was never applied to the VTC
-            // ride, which is then still pending_payment — apply it here.)
-            if ($payment->status === 'succeeded' && $payment->payable->status !== 'pending_payment') {
-                return;
-            }
-
-            $payment->update(['status' => 'succeeded', 'captured_at' => now()]);
-            $this->bookingService->applyPayment($payment->payable, (float) $payment->amount);
-        });
+        $this->bookingService->settleCapturedPayment($payment);
 
         $ride = VtcRide::with(self::RELATIONS)->findOrFail($payment->payable_id);
 
