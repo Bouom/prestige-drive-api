@@ -740,6 +740,33 @@ class NotificationService
     }
 
     /**
+     * Email and notify every active Administrator (role A, including legacy
+     * admins without a role), not just the configured admin address.
+     */
+    public function notifyAdministrators(string $eventType, string $title, array $details = [], ?string $actionUrl = null): void
+    {
+        try {
+            $administrators = User::whereHas('userType', fn ($q) => $q->where('is_admin', true))
+                ->where('is_active', true)
+                ->get()
+                ->filter(fn (User $u) => \App\Support\AdminRoles::roleOf($u) === 'admin');
+
+            foreach ($administrators as $administrator) {
+                Mail::to($administrator->email)->send(new AdminEventMail($eventType, $title, $details, $actionUrl));
+
+                $this->createNotification($administrator, [
+                    'type' => $eventType,
+                    'title' => $title,
+                    'message' => collect($details)->map(fn ($value, $label) => "{$label}: {$value}")->implode(' · '),
+                    'data' => $details,
+                ]);
+            }
+        } catch (\Exception $e) {
+            Log::error('Failed to notify administrators', ['event_type' => $eventType, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
      * @param  'client'|'driver'  $recipient
      */
     private function sendVtcMail(VtcRide $ride, string $kind, string $recipient, array $notification): void

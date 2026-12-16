@@ -183,7 +183,7 @@ class UserManagementController extends BaseController
         ]);
 
         if ($pendingActivation) {
-            app(NotificationService::class)->notifyAdmin('staff_pending_activation', 'Compte à activer par un Administrateur', [
+            app(NotificationService::class)->notifyAdministrators('staff_pending_activation', 'Compte à activer par un Administrateur', [
                 'Compte' => "{$user->full_name} ({$user->email})",
                 'Rôle' => AdminRoles::ROLES[$request->employee_role],
                 'Créé par' => $request->user()->full_name.' (Développeur)',
@@ -234,6 +234,14 @@ class UserManagementController extends BaseController
         }
 
         $metadata = $user->metadata ?? [];
+
+        // Promoting someone to A / B / D is a creation of that role: a
+        // Développeur's promotion also waits for an Administrator.
+        $promotionPending = $request->filled('employee_role')
+            && $request->employee_role !== AdminRoles::roleOf($user)
+            && AdminRoles::roleOf($request->user()) === 'developer'
+            && in_array($request->employee_role, AdminRoles::NEEDS_ADMIN_ACTIVATION_WHEN_CREATED_BY_DEVELOPER, true);
+
         if ($request->has('employee_role')) {
             $metadata['employee_role'] = $request->employee_role;
             if ($request->employee_role === 'admin') {
@@ -249,6 +257,11 @@ class UserManagementController extends BaseController
         }
 
         $data = $request->only('first_name', 'last_name', 'email', 'phone', 'is_active');
+        if ($promotionPending) {
+            $metadata['pending_admin_activation'] = true;
+            $data['is_active'] = false;
+            $user->tokens()->delete();
+        }
         $data['metadata'] = $metadata;
 
         if ($request->filled('password')) {
