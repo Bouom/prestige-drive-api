@@ -560,11 +560,12 @@ class NotificationService
     public function sendVtcBookingConfirmed(VtcRide $ride): void
     {
         $ride->loadMissing(['customer', 'category']);
+        $detailsHours = (int) config('lcp.vtc.details_hours_before', 24);
 
         $this->sendVtcMail($ride, 'booking_confirmed', 'client', [
             'type' => 'vtc_booking_confirmed',
             'title' => 'Réservation VTC prise en compte',
-            'message' => "Votre course {$ride->booking_reference} est prise en compte. Vous recevrez les coordonnées de votre chauffeur avant la prise en charge.",
+            'message' => "Votre course {$ride->booking_reference} est prise en compte. Vous recevrez les coordonnées de votre chauffeur {$detailsHours} h avant la prise en charge.",
         ]);
 
         $this->notifyAdmin('vtc_booking', 'Nouvelle réservation VTC', [
