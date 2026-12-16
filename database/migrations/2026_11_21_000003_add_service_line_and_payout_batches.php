@@ -69,10 +69,11 @@ return new class extends Migration
         Schema::dropIfExists('payout_batches');
 
         Schema::table('driver_ledger_entries', function (Blueprint $table) {
+            // The foreign key must go before the unique index it leans on.
+            $table->dropForeign(['vtc_ride_id']);
             $table->dropUnique(['vtc_ride_id', 'type']);
             $table->dropIndex(['service_line']);
-            $table->dropConstrainedForeignId('vtc_ride_id');
-            $table->dropColumn('service_line');
+            $table->dropColumn(['vtc_ride_id', 'service_line']);
         });
     }
 };
