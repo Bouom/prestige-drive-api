@@ -194,10 +194,10 @@ class VtcDispatchTest extends TestCase
         $ride->update(['status' => 'assigned', 'driver_id' => $driver->driverProfile->id, 'accepted_at' => now()]);
 
         $this->actingAs($driver, 'api')->postJson("/api/vtc/driver/rides/{$ride->uuid}/arrived")->assertOk();
-        $this->actingAs($driver, 'api')->postJson("/api/vtc/driver/rides/{$ride->uuid}/no-show")->assertStatus(422);
+        $this->actingAs($driver, 'api')->postJson("/api/vtc/driver/rides/{$ride->uuid}/no-show", ['latitude' => 48.8584, 'longitude' => 2.3470])->assertStatus(422);
 
         Carbon::setTestNow(now()->addMinutes(11));
-        $this->actingAs($driver, 'api')->postJson("/api/vtc/driver/rides/{$ride->uuid}/no-show")->assertOk()
+        $this->actingAs($driver, 'api')->postJson("/api/vtc/driver/rides/{$ride->uuid}/no-show", ['latitude' => 48.8584, 'longitude' => 2.3470])->assertOk()
             ->assertJsonPath('data.status', 'no_show');
         $this->assertEquals(12.00, (float) $ride->fresh()->cancellation_fee);
         Carbon::setTestNow();

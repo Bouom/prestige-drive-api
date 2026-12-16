@@ -140,12 +140,19 @@ class VtcDriverController extends BaseController
     public function noShow(Request $request, string $uuid): JsonResponse
     {
         $request->validate([
-            'latitude' => 'nullable|numeric|between:-90,90',
-            'longitude' => 'nullable|numeric|between:-180,180',
+            'latitude' => 'nullable|required_with:longitude|numeric|between:-90,90',
+            'longitude' => 'nullable|required_with:latitude|numeric|between:-180,180',
+            'photo' => 'nullable|image|max:8192',
             'comment' => 'nullable|string|max:1000',
         ]);
 
         $ride = $this->ownRide($request, $uuid);
+
+        // Proof of presence (vtc_spec.md §6.4): a photo and/or the driver's position.
+        if (! $request->hasFile('photo') && ! $request->filled('latitude')) {
+            return $this->sendError('Joignez une preuve de votre présence : une photo ou votre position.', [], 422);
+        }
+
         $wait = $this->cancellationPolicy->noShowWaitMinutes($ride);
 
         if ($ride->status !== 'arrived' || ! $ride->arrived_at) {
@@ -159,6 +166,10 @@ class VtcDriverController extends BaseController
 
         $fee = $this->cancellationPolicy->noShowFee($ride);
         $where = $request->filled('latitude') ? " (position {$request->latitude}, {$request->longitude})" : '';
+
+        if ($request->hasFile('photo')) {
+            $this->files->uploadFile($request->file('photo'), $ride, 'vtc_ride_no_show', ['slot' => 'proof']);
+        }
 
         $ride->transitionTo('no_show', 'Client absent après '.$wait.' min d\'attente'.$where.($request->comment ? ' — '.$request->comment : ''), $request->user(), [
             'cancelled_at' => now(),
