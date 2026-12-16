@@ -138,13 +138,18 @@ class PaymentController extends BaseController
             $this->authorize('view', $payment);
 
             if ($paymentIntent->status === 'succeeded') {
-                $payment->update([
-                    'status' => 'succeeded',
-                    'captured_at' => now(),
-                ]);
+                // Re-read under a row lock: a parallel confirmation must not count the money twice.
+                $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
 
-                if ($payment->payable instanceof Ride) {
-                    $this->applyRidePayment($payment->payable, (float) $payment->amount);
+                if ($payment->status !== 'succeeded') {
+                    $payment->update([
+                        'status' => 'succeeded',
+                        'captured_at' => now(),
+                    ]);
+
+                    if ($payment->payable instanceof Ride) {
+                        $this->applyRidePayment($payment->payable, (float) $payment->amount);
+                    }
                 }
 
                 DB::commit();
@@ -266,6 +271,9 @@ class PaymentController extends BaseController
             $this->authorize('view', $payment);
 
             if ($session->payment_status === 'paid') {
+                // Re-read under a row lock: a parallel verification must not count the money twice.
+                $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+
                 if ($payment->status !== 'succeeded') {
                     $payment->update([
                         'status' => 'succeeded',
@@ -307,6 +315,8 @@ class PaymentController extends BaseController
      */
     private function applyRidePayment(Ride $ride, float $amount): void
     {
+        $ride = Ride::whereKey($ride->id)->lockForUpdate()->firstOrFail();
+
         $amountPaid = round((float) $ride->amount_paid + $amount, 2);
         $isFullyPaid = $amountPaid >= (float) $ride->final_price;
 
