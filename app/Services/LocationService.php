@@ -279,8 +279,9 @@ class LocationService
      * Haversine estimate, so pricing never has to fall back to a
      * distance supplied by the client.
      *
-     * Results are cached for a day, keyed on coordinates rounded to ~11 m,
-     * so repeated simulations of the same journey cost one lookup.
+     * Real routes are cached for a day, keyed on coordinates rounded to ~11 m,
+     * so repeated simulations of the same journey cost one lookup. The
+     * straight-line fallback is never cached.
      *
      * @return array{distance_km: float, duration_minutes: int, source: string}
      */
@@ -295,25 +296,31 @@ class LocationService
             $startLat, $startLon, $endLat, $endLon
         );
 
-        return Cache::remember($key, now()->addDay(), function () use ($startLat, $startLon, $endLat, $endLon) {
-            $route = $this->getRoute($startLat, $startLon, $endLat, $endLon);
+        if ($cached = Cache::get($key)) {
+            return $cached;
+        }
 
-            if ($route && ($route['distance_km'] ?? 0) > 0) {
-                return [
-                    'distance_km' => (float) $route['distance_km'],
-                    'duration_minutes' => max(1, (int) $route['duration_minutes']),
-                    'source' => ($route['fallback'] ?? false) ? 'haversine' : 'osrm',
-                ];
-            }
+        $route = $this->getRoute($startLat, $startLon, $endLat, $endLon);
 
-            // Routing unavailable — straight-line estimate rather than
-            // trusting whatever the caller claimed.
-            return [
-                'distance_km' => round($this->calculateDistance($startLat, $startLon, $endLat, $endLon), 2),
-                'duration_minutes' => max(1, $this->calculateDuration($startLat, $startLon, $endLat, $endLon)),
-                'source' => 'haversine',
+        if ($route && ($route['distance_km'] ?? 0) > 0 && ! ($route['fallback'] ?? false)) {
+            $result = [
+                'distance_km' => (float) $route['distance_km'],
+                'duration_minutes' => max(1, (int) $route['duration_minutes']),
+                'source' => 'osrm',
             ];
-        });
+            // Only a real route is worth remembering.
+            Cache::put($key, $result, now()->addDay());
+
+            return $result;
+        }
+
+        // Routing unavailable — straight-line estimate rather than trusting
+        // whatever the caller claimed. Not cached: the outage may be brief.
+        return [
+            'distance_km' => round($this->calculateDistance($startLat, $startLon, $endLat, $endLon), 2),
+            'duration_minutes' => max(1, $this->calculateDuration($startLat, $startLon, $endLat, $endLon)),
+            'source' => 'haversine',
+        ];
     }
 
     /**

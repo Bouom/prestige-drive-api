@@ -462,4 +462,77 @@ class VtcBookingPaymentNoticesTest extends TestCase
         $this->artisan('vtc:process-rides')->assertSuccessful();
         $this->assertCount(1, $this->adminAlerts('vtc_no_driver'));
     }
+
+    // ------------------------------------------------ review fixes
+
+    private function checkoutFor(VtcRide $ride)
+    {
+        return $this->actingAs($this->client, 'api')->postJson("/api/vtc/rides/{$ride->uuid}/checkout", [
+            'success_url' => 'https://app.test/ok', 'cancel_url' => 'https://app.test/ko',
+        ]);
+    }
+
+    public function test_a_booking_paid_at_stripe_but_never_verified_is_confirmed_not_released(): void
+    {
+        config(['lcp.vtc.pending_payment_ttl_minutes' => 60]);
+        $this->travelTo(now()->setTime(10, 0));
+        $this->book($this->quote(), 'card')->assertOk();
+        $ride = VtcRide::firstOrFail();
+        $this->checkoutFor($ride)->assertOk();
+
+        // The client paid, then closed the tab before the redirect: no verify call.
+        $this->stripe->payment_status = 'paid';
+        $this->travelTo(now()->addHours(2));
+        $this->artisan('vtc:process-rides')->assertSuccessful();
+
+        $fresh = $ride->fresh();
+        $this->assertEquals('awaiting_driver', $fresh->status);
+        $this->assertEquals(60.0, (float) $fresh->amount_paid);
+        $this->assertCount(1, $this->rideMails('booking_confirmed', $this->client->email));
+        $this->assertCount(0, $this->rideMails('cancelled', $this->client->email));
+    }
+
+    public function test_an_abandoned_checkout_is_still_released_after_the_ttl(): void
+    {
+        config(['lcp.vtc.pending_payment_ttl_minutes' => 60]);
+        $this->travelTo(now()->setTime(10, 0));
+        $this->book($this->quote(), 'card')->assertOk();
+        $ride = VtcRide::firstOrFail();
+        $this->checkoutFor($ride)->assertOk();
+
+        $this->stripe->payment_status = 'unpaid';
+        $this->travelTo(now()->addHours(2));
+        $this->artisan('vtc:process-rides')->assertSuccessful();
+
+        $this->assertEquals('cancelled_by_admin', $ride->fresh()->status);
+    }
+
+    public function test_checkout_is_refused_for_a_cash_booking(): void
+    {
+        $ride = $this->cashRide();
+
+        $this->checkoutFor($ride)->assertStatus(422);
+        $this->assertSame([], $this->stripe->requests);
+    }
+
+    public function test_checkout_is_refused_once_the_ride_has_started(): void
+    {
+        $this->book($this->quote(), 'card')->assertOk();
+        $ride = VtcRide::firstOrFail();
+        $ride->update(['status' => 'in_progress']);
+
+        $this->checkoutFor($ride)->assertStatus(422);
+        $this->assertSame([], $this->stripe->requests);
+    }
+
+    public function test_repeated_simulations_from_one_email_alert_the_admin_once_but_every_lead_is_kept(): void
+    {
+        foreach (range(1, 3) as $i) {
+            $this->quote(['email' => 'bot@example.com']);
+        }
+        $this->quote(['email' => 'someone.else@example.com']);
+
+        $this->assertDatabaseCount('vtc_quotes', 4);
+        $this->assertCount(2, $this->adminAlerts('vtc_simulation'));
+    }
 }

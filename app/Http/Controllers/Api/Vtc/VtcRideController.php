@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Vtc;
 
 use App\Http\Controllers\Api\BaseController;
+use App\Http\Controllers\Api\Vtc\Concerns\ChecksBookingPreconditions;
 use App\Http\Requests\Vtc\StoreVtcRideRequest;
 use App\Http\Resources\VtcRideResource;
 use App\Models\Payment;
@@ -22,6 +23,8 @@ use Stripe\Stripe;
 
 class VtcRideController extends BaseController
 {
+    use ChecksBookingPreconditions;
+
     private const RELATIONS = ['customer', 'category', 'vehicleBrand', 'driver.user', 'vehicle.vehicleModel.vehicleBrand'];
 
     public function __construct(
@@ -85,28 +88,9 @@ class VtcRideController extends BaseController
     {
         $user = $request->user();
 
-        if (config('lcp.vtc.require_card_on_file') && ! $user->paymentMethods()->exists()) {
-            return $this->sendError(
-                'Vous devez enregistrer une carte bancaire avant de réserver, même pour un paiement en espèces.',
-                ['code' => 'card_required'],
-                422
-            );
+        if ($failure = $this->bookingPreconditionError($request)) {
+            return $failure;
         }
-
-        // Full postal address is required for a VTC booking (vtc_spec.md §4.5).
-        $address = [];
-        foreach (['address', 'postal_code', 'city', 'country'] as $field) {
-            $value = trim((string) ($request->input($field) ?: $user->{$field}));
-            if ($value === '') {
-                return $this->sendError(
-                    'Veuillez compléter votre adresse (rue, code postal, ville, pays).',
-                    ['code' => 'address_required'],
-                    422
-                );
-            }
-            $address[$field] = $value;
-        }
-        $user->update($address);
 
         $quote = VtcQuote::where('uuid', $request->quote_id)->firstOrFail();
 
@@ -156,6 +140,10 @@ class VtcRideController extends BaseController
 
         if ($ride->isCancelled()) {
             return $this->sendError('Cette course a été annulée.', [], 422);
+        }
+
+        if ($ride->payment_channel !== 'card' || $ride->hasStarted()) {
+            return $this->sendError('Cette course ne peut plus être réglée par carte en ligne.', [], 422);
         }
 
         $amount = $ride->amountDue();

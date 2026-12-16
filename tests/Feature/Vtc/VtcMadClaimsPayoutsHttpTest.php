@@ -64,7 +64,10 @@ class VtcMadClaimsPayoutsHttpTest extends TestCase
 
         $clientType = UserType::firstOrCreate(['name' => 'client'], ['display_name' => 'Client', 'is_admin' => false]);
         $adminType = UserType::firstOrCreate(['name' => 'admin'], ['display_name' => 'Admin', 'is_admin' => true]);
-        $this->client = User::factory()->create(['user_type_id' => $clientType->id, 'email' => 'jean.client@example.test']);
+        $this->client = User::factory()->create([
+            'user_type_id' => $clientType->id, 'email' => 'jean.client@example.test',
+            'address' => '10 rue de Paris', 'postal_code' => '75001', 'city' => 'Paris', 'country' => 'France',
+        ]);
         $this->admin = User::factory()->create(['user_type_id' => $adminType->id]);
 
         $this->fakeStripe();
@@ -89,7 +92,7 @@ class VtcMadClaimsPayoutsHttpTest extends TestCase
 
             public function request($method, $absUrl, $headers, $params, $hasFile)
             {
-                $this->state->requests[] = [$method, $absUrl, $params];
+                $this->state->requests[] = [$method, $absUrl, $params, $headers];
 
                 if (str_contains($absUrl, '/v1/payment_intents')) {
                     if ($this->state->fail) {
@@ -609,5 +612,46 @@ class VtcMadClaimsPayoutsHttpTest extends TestCase
             ->assertJsonPath('data.summary.balance', 50)->assertJsonCount(1, 'data.entries.data');
 
         $this->assertSame($before, $lcpRow->fresh()->only(['amount', 'type', 'service_line', 'vtc_ride_id', 'ride_id', 'status']));
+    }
+
+    // ------------------------------------------------ review fixes
+
+    public function test_mad_acceptance_needs_the_full_postal_address_like_any_booking(): void
+    {
+        $this->client->update(['address' => null, 'postal_code' => null]);
+        $mad = $this->quotedMad();
+
+        $this->as($this->client)->postJson("/api/vtc/mad-requests/{$mad['id']}/accept", ['payment_channel' => 'cash', 'accept_terms' => true])
+            ->assertStatus(422)->assertJsonPath('data.code', 'address_required');
+        $this->assertSame(0, VtcRide::where('ride_type', 'mad')->count());
+    }
+
+    public function test_a_client_charge_goes_to_stripe_with_an_idempotency_key_and_a_fresh_one_after_a_failure(): void
+    {
+        [$driverUser, $profile] = $this->driver();
+        $this->card();
+        $ride = $this->ride($profile, ['payment_channel' => 'cash']);
+        $id = $this->fileClaim($driverUser, $ride)->assertOk()->json('data.id');
+        $this->as($this->admin)->postJson("/api/admin/vtc/claims/{$id}/decide", ['decision' => 'accept', 'amount' => 100, 'charge_client' => true])->assertOk();
+        $charge = VtcClientCharge::firstOrFail();
+
+        $keys = fn () => collect($this->stripe->requests)
+            ->filter(fn ($r) => str_ends_with($r[1], '/v1/payment_intents'))
+            ->map(fn ($r) => collect($r[3])->first(fn ($h) => str_starts_with(strtolower($h), 'idempotency-key:')))
+            ->values();
+
+        $this->stripe->fail = true;
+        $this->as($this->admin)->postJson("/api/admin/vtc/client-charges/{$charge->uuid}/charge")->assertStatus(422);
+        $this->stripe->fail = false;
+        Carbon::setTestNow(now()->addMinutes(5));
+        $this->as($this->admin)->postJson("/api/admin/vtc/client-charges/{$charge->uuid}/charge")->assertOk();
+
+        $sent = $keys();
+        $this->assertCount(2, $sent);
+        foreach ($sent as $header) {
+            $this->assertStringContainsString("vtc-charge-{$charge->id}", (string) $header);
+        }
+        // A retry after a declined card must not replay the declined attempt.
+        $this->assertNotSame($sent[0], $sent[1]);
     }
 }

@@ -14,6 +14,8 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 
 class VtcQuoteController extends BaseController
 {
@@ -98,6 +100,29 @@ class VtcQuoteController extends BaseController
         ]);
 
         $cheapest = collect($prices)->where('available', true)->min('final_total');
+        if ($this->shouldAlertAdmin($request, $quote->email)) {
+            $this->alertAdmin($quote, $user, $cheapest);
+        }
+
+        return $this->sendResponse(new VtcQuoteResource($quote), 'Simulation VTC générée avec succès.');
+    }
+
+    /**
+     * The lead is always kept; the admin e-mail is not sent for every
+     * simulation, or a bot could flood the inbox: once an hour per e-mail
+     * address, and at most a few an hour per IP.
+     */
+    private function shouldAlertAdmin(Request $request, string $email): bool
+    {
+        if (! Cache::add('vtc:sim-alert:'.sha1($email), 1, now()->addHour())) {
+            return false;
+        }
+
+        return RateLimiter::attempt('vtc:sim-alert-ip:'.$request->ip(), 5, fn () => true, 3600);
+    }
+
+    private function alertAdmin(VtcQuote $quote, ?\App\Models\User $user, mixed $cheapest): void
+    {
         $this->notificationService->notifyAdmin(
             'vtc_simulation',
             'Nouvelle simulation VTC',
@@ -111,8 +136,6 @@ class VtcQuoteController extends BaseController
                 'À partir de' => $cheapest !== null ? number_format($cheapest, 2, ',', ' ').' €' : '—',
             ]
         );
-
-        return $this->sendResponse(new VtcQuoteResource($quote), 'Simulation VTC générée avec succès.');
     }
 
     /**

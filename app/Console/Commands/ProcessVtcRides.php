@@ -43,6 +43,12 @@ class ProcessVtcRides extends Command
             ->where('amount_paid', 0)
             ->where('created_at', '<', $cutoff)
             ->lazyById()->each(function (VtcRide $ride) use ($bookingService, &$count) {
+                // Paid at Stripe but never confirmed (no webhook): confirm it instead of cancelling.
+                // Stripe unreachable: leave the ride for the next run.
+                if ($bookingService->settlePaidCheckouts($ride) !== 'unpaid') {
+                    return;
+                }
+
                 $bookingService->cancel($ride, 'cancelled_by_admin', 'Annulation automatique : paiement non effectué', null);
                 $count++;
             });

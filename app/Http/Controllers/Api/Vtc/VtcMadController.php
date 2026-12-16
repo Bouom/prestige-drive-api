@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Vtc;
 
 use App\Http\Controllers\Api\BaseController;
+use App\Http\Controllers\Api\Vtc\Concerns\ChecksBookingPreconditions;
 use App\Http\Resources\VtcMadRequestResource;
 use App\Http\Resources\VtcRideResource;
 use App\Models\VtcMadRequest;
@@ -17,6 +18,8 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
  */
 class VtcMadController extends BaseController
 {
+    use ChecksBookingPreconditions;
+
     public function __construct(private VtcMadService $mad) {}
 
     /**
@@ -118,12 +121,8 @@ class VtcMadController extends BaseController
             return $this->sendError('Connectez-vous avec l\'adresse e-mail utilisée pour la demande.', [], 403);
         }
 
-        if (config('lcp.vtc.require_card_on_file') && ! $request->user()->paymentMethods()->exists()) {
-            return $this->sendError(
-                'Vous devez enregistrer une carte bancaire avant de réserver, même pour un paiement en espèces.',
-                ['code' => 'card_required'],
-                422
-            );
+        if ($failure = $this->bookingPreconditionError($request)) {
+            return $failure;
         }
 
         try {

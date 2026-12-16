@@ -50,7 +50,10 @@ class VtcOperationsTest extends TestCase
         $driverType = UserType::firstOrCreate(['name' => 'driver'], ['display_name' => 'Chauffeur', 'is_admin' => false]);
         $license = LicenseType::firstOrCreate(['code' => 'B'], ['name' => 'Permis B', 'is_active' => true]);
 
-        $this->client = User::factory()->create(['user_type_id' => $clientType->id]);
+        $this->client = User::factory()->create([
+            'user_type_id' => $clientType->id,
+            'address' => '10 rue de Paris', 'postal_code' => '75001', 'city' => 'Paris', 'country' => 'France',
+        ]);
         $this->admin = User::factory()->create(['user_type_id' => $adminType->id]);
         $this->driverUser = User::factory()->create(['user_type_id' => $driverType->id]);
         $this->driver = DriverProfile::create([

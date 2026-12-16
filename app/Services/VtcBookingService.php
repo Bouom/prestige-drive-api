@@ -2,12 +2,15 @@
 
 namespace App\Services;
 
+use App\Models\Payment;
 use App\Models\PromoCode;
 use App\Models\User;
 use App\Models\VtcQuote;
 use App\Models\VtcRide;
 use DomainException;
 use Illuminate\Support\Facades\DB;
+use Stripe\Checkout\Session as CheckoutSession;
+use Stripe\Stripe;
 
 /**
  * Turns a VTC simulation into a booking and drives its money-related
@@ -190,6 +193,57 @@ class VtcBookingService
 
             $ride->update($updates);
         });
+    }
+
+    /**
+     * Ask Stripe about the Checkout sessions opened for a ride and apply the
+     * ones that were paid but never confirmed (the client closed the tab
+     * before the redirect, and there is no webhook).
+     *
+     * @return 'paid'|'unpaid'|'unknown' unknown = Stripe unreachable: do not conclude anything
+     */
+    public function settlePaidCheckouts(VtcRide $ride): string
+    {
+        $payments = Payment::where('payable_type', VtcRide::class)
+            ->where('payable_id', $ride->id)
+            ->where('status', 'pending')
+            ->get()
+            ->filter(fn (Payment $p) => ! empty($p->metadata['stripe_checkout_session_id'] ?? null));
+
+        if ($payments->isEmpty()) {
+            return 'unpaid';
+        }
+
+        Stripe::setApiKey(config('services.stripe.sandbox')
+            ? config('services.stripe.test_secret', config('services.stripe.secret'))
+            : config('services.stripe.secret'));
+
+        $result = 'unpaid';
+        foreach ($payments as $payment) {
+            try {
+                $session = CheckoutSession::retrieve($payment->metadata['stripe_checkout_session_id']);
+            } catch (\Exception $e) {
+                report($e);
+
+                return 'unknown';
+            }
+
+            if ($session->payment_status !== 'paid') {
+                continue;
+            }
+
+            DB::transaction(function () use ($payment) {
+                $payment = Payment::whereKey($payment->id)->lockForUpdate()->first();
+                if ($payment->status === 'succeeded') {
+                    return;
+                }
+                $payment->update(['status' => 'succeeded', 'captured_at' => now()]);
+                $this->applyPayment($payment->payable, (float) $payment->amount);
+            });
+            $result = 'paid';
+        }
+
+        return $result;
     }
 
     /**

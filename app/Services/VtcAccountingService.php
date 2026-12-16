@@ -116,6 +116,26 @@ class VtcAccountingService
      */
     public function charge(VtcClientCharge $charge, User $admin): VtcClientCharge
     {
+        // The row stays locked until Stripe has answered: a double click or a
+        // second admin waits, then finds the charge already processed.
+        [$result, $failure] = DB::transaction(fn () => $this->chargeLocked(
+            VtcClientCharge::whereKey($charge->id)->lockForUpdate()->firstOrFail(),
+            $admin
+        ));
+
+        // Thrown after the commit, or the recorded failure would be rolled back with it.
+        if ($failure) {
+            throw new DomainException($failure);
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return array{0: VtcClientCharge, 1: ?string} the charge and, when Stripe refused, the message
+     */
+    private function chargeLocked(VtcClientCharge $charge, User $admin): array
+    {
         if ($charge->status !== 'pending' && $charge->status !== 'failed') {
             throw new DomainException('Ce montant a déjà été traité.');
         }
@@ -140,11 +160,15 @@ class VtcAccountingService
                 'confirm' => true,
                 'description' => $charge->description,
                 'metadata' => ['vtc_client_charge_id' => $charge->id, 'vtc_ride_id' => $charge->vtc_ride_id],
+            ], [
+                // Same key if the request is replayed (crash, timeout); a new one
+                // after a recorded failure so a retry is not answered with the old decline.
+                'idempotency_key' => "vtc-charge-{$charge->id}-".($charge->processed_at?->timestamp ?? 0),
             ]);
         } catch (\Exception $e) {
             $charge->update(['status' => 'failed', 'failure_message' => $e->getMessage(), 'processed_at' => now(), 'processed_by' => $admin->id]);
 
-            throw new DomainException('Le prélèvement a échoué : '.$e->getMessage());
+            return [$charge->fresh(), 'Le prélèvement a échoué : '.$e->getMessage()];
         }
 
         $payment = Payment::create([
@@ -171,6 +195,6 @@ class VtcAccountingService
             $this->notifications->sendVtcInApp($client, 'Prélèvement effectué', number_format((float) $charge->amount, 2, ',', ' ')." € ont été prélevés : {$charge->description}.", $charge->ride);
         }
 
-        return $charge->fresh();
+        return [$charge->fresh(), null];
     }
 }
