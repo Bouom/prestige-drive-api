@@ -28,7 +28,7 @@ class SimulationCreatedMail extends QueuedMail
      */
     public function build()
     {
-        return $this->subject('Votre simulation de course - LCP VTC')
+        return $this->subject('Votre simulation de course - location de chauffeur sans vehicule')
             ->view('emails.simulation-created')
             ->with([
                 'quote' => $this->quote,

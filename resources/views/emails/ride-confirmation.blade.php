@@ -13,7 +13,7 @@
 </p>
 
 <div class="info-box">
-    <h3 style="margin-top: 0; color: #667eea;">📍 Détails de la course</h3>
+    <h3 style="margin-top: 0; color: #DC2626;">📍 Détails de la course</h3>
 
     <div class="info-row">
         <span class="info-label">N° de réservation :</span>
@@ -63,14 +63,14 @@
 
     <div class="info-row">
         <span class="info-label">Durée estimée :</span>
-        <span class="info-value">{{ $ride->estimated_duration_minutes }} minutes</span>
+        <span class="info-value">{{ \App\Models\Ride::formatDuration($ride->estimated_duration_min ?? $ride->estimated_duration_minutes) }}</span>
     </div>
 
     <div class="divider"></div>
 
     <div class="info-row">
         <span class="info-label">💰 Prix total :</span>
-        <span class="info-value"><strong style="font-size: 20px; color: #667eea;">{{ number_format($totalPrice, 2) }} €</strong></span>
+        <span class="info-value"><strong style="font-size: 20px; color: #DC2626;">{{ number_format($totalPrice, 2) }} €</strong></span>
     </div>
 </div>
 

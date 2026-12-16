@@ -48,13 +48,13 @@ class BaseController extends Controller
             ]);
         }
 
-        if ($requested === 'driver' && $user->driverProfile === null) {
+        if ($requested === 'driver' && $user->driverProfile === null && ! $user->isAdmin()) {
             throw ValidationException::withMessages([
                 'as' => "Vous n'avez pas de compte chauffeur.",
             ]);
         }
 
-        if ($requested === 'company' && ! $user->companies()->exists()) {
+        if ($requested === 'company' && ! $user->companies()->exists() && ! $user->isAdmin()) {
             throw ValidationException::withMessages([
                 'as' => "Vous n'êtes rattaché à aucune société.",
             ]);

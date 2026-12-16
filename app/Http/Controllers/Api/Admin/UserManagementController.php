@@ -4,11 +4,17 @@ namespace App\Http\Controllers\Api\Admin;
 
 use App\Http\Controllers\Api\BaseController;
 use App\Http\Resources\UserResource;
+use App\Models\AuditLog;
 use App\Models\User;
+use App\Models\UserType;
+use App\Services\AuditLogger;
+use App\Services\NotificationService;
+use App\Support\AdminRoles;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class UserManagementController extends BaseController
@@ -21,6 +27,21 @@ class UserManagementController extends BaseController
         $this->authorize('viewAny', User::class);
 
         $query = User::query()->with(['userType', 'driverProfile.company', 'companies']);
+
+        // Filter by role scope: employees vs general users
+        if ($request->filled('role_scope')) {
+            if ($request->role_scope === 'employees') {
+                $query->where(function ($q) {
+                    $q->whereHas('userType', fn ($ut) => $ut->where('name', 'admin'))
+                        ->orWhereNotNull('metadata->employee_role');
+                });
+            } elseif ($request->role_scope === 'users') {
+                $query->where(function ($q) {
+                    $q->whereHas('userType', fn ($ut) => $ut->whereIn('name', ['client', 'driver', 'company']))
+                        ->whereNull('metadata->employee_role');
+                });
+            }
+        }
 
         if ($request->filled('user_type_id')) {
             $query->where('user_type_id', $request->user_type_id);
@@ -97,11 +118,155 @@ class UserManagementController extends BaseController
             'discount_percentage' => 'sometimes|nullable|numeric|min:0|max:100',
         ]);
 
+        if (($validated['is_active'] ?? false) && ($refused = $this->refusePendingActivation($user, $request))) {
+            return $refused;
+        }
+
         $user->update($validated);
 
         return $this->sendResponse(
             new UserResource($user->load('userType')),
             'Utilisateur mis à jour avec succès.'
+        );
+    }
+
+    /**
+     * Store a new employee (admin or simple employee with specific menus).
+     */
+    public function storeEmployee(Request $request): JsonResponse
+    {
+        $this->authorize('create', User::class);
+
+        $request->validate([
+            'first_name' => 'required|string|max:100',
+            'last_name' => 'required|string|max:100',
+            'email' => 'required|email|unique:users,email',
+            'phone' => 'nullable|string|max:30',
+            'employee_role' => ['required', Rule::in(array_keys(AdminRoles::ROLES))],
+            'allowed_menus' => 'nullable|array',
+            'password' => 'required|string|min:8',
+        ]);
+
+        // Staff matrix (vtc_spec.md §8.2): who may create which role.
+        if (! AdminRoles::canManage($request->user(), $request->employee_role, 'c')) {
+            return $this->sendError('Votre rôle ne permet pas de créer un compte '.AdminRoles::ROLES[$request->employee_role].'.', [], 403);
+        }
+
+        // Safeguard: an Administrator, Directeur or Comptable account created
+        // by a Développeur stays inactive until an Administrator activates it.
+        $pendingActivation = AdminRoles::roleOf($request->user()) === 'developer'
+            && in_array($request->employee_role, AdminRoles::NEEDS_ADMIN_ACTIVATION_WHEN_CREATED_BY_DEVELOPER, true);
+
+        $adminType = UserType::where('name', 'admin')->first();
+
+        $menus = $request->employee_role === 'admin'
+            ? ['*']
+            : ($request->allowed_menus ?? []);
+
+        $user = User::create([
+            'uuid' => (string) Str::uuid(),
+            'user_type_id' => $adminType?->id,
+            'first_name' => trim($request->first_name),
+            'last_name' => trim($request->last_name),
+            'email' => strtolower(trim($request->email)),
+            'phone' => $request->phone ? trim($request->phone) : null,
+            'password' => Hash::make($request->password),
+            'email_verified_at' => now(),
+            'is_active' => ! $pendingActivation,
+            'is_verified' => true,
+            'metadata' => array_filter([
+                'employee_role' => $request->employee_role,
+                'allowed_menus' => $menus,
+                'created_by_admin_id' => auth()->id(),
+                'pending_admin_activation' => $pendingActivation ?: null,
+            ], fn ($v) => $v !== null),
+        ]);
+
+        if ($pendingActivation) {
+            app(NotificationService::class)->notifyAdmin('staff_pending_activation', 'Compte à activer par un Administrateur', [
+                'Compte' => "{$user->full_name} ({$user->email})",
+                'Rôle' => AdminRoles::ROLES[$request->employee_role],
+                'Créé par' => $request->user()->full_name.' (Développeur)',
+            ]);
+        }
+
+        AuditLogger::log(
+            'employee.created',
+            "Création du profil employé {$user->full_name} ({$request->employee_role})",
+            $user,
+            tags: ['employee', 'creation']
+        );
+
+        return $this->sendResponse(
+            new UserResource($user->load('userType')),
+            'Compte employé créé avec succès.',
+            201
+        );
+    }
+
+    /**
+     * Update an employee's role, info, and allowed menus.
+     */
+    public function updateEmployee(Request $request, string $uuid): JsonResponse
+    {
+        $user = User::where('uuid', $uuid)->firstOrFail();
+        $this->authorize('update', $user);
+
+        $request->validate([
+            'first_name' => 'sometimes|string|max:100',
+            'last_name' => 'sometimes|string|max:100',
+            'email' => ['sometimes', 'email', Rule::unique('users')->ignore($user->id)],
+            'phone' => 'nullable|string|max:30',
+            'employee_role' => ['sometimes', Rule::in(array_keys(AdminRoles::ROLES))],
+            'allowed_menus' => 'nullable|array',
+            'password' => 'nullable|string|min:8',
+            'is_active' => 'sometimes|boolean',
+        ]);
+
+        // Giving a role is like creating an account of that role.
+        if ($request->filled('employee_role') && $request->employee_role !== AdminRoles::roleOf($user)
+            && ! AdminRoles::canManage($request->user(), $request->employee_role, 'c')) {
+            return $this->sendError('Votre rôle ne permet pas d\'attribuer le rôle '.AdminRoles::ROLES[$request->employee_role].'.', [], 403);
+        }
+
+        if ($request->boolean('is_active') && ($refused = $this->refusePendingActivation($user, $request))) {
+            return $refused;
+        }
+
+        $metadata = $user->metadata ?? [];
+        if ($request->has('employee_role')) {
+            $metadata['employee_role'] = $request->employee_role;
+            if ($request->employee_role === 'admin') {
+                $metadata['allowed_menus'] = ['*'];
+            }
+        }
+        if ($request->has('allowed_menus') && ($request->employee_role !== 'admin')) {
+            $metadata['allowed_menus'] = $request->allowed_menus;
+        }
+
+        if ($request->boolean('is_active')) {
+            unset($metadata['pending_admin_activation']);
+        }
+
+        $data = $request->only('first_name', 'last_name', 'email', 'phone', 'is_active');
+        $data['metadata'] = $metadata;
+
+        if ($request->filled('password')) {
+            $data['password'] = Hash::make($request->password);
+        }
+
+        $user->update($data);
+
+        AuditLogger::log(
+            'employee.updated',
+            "Modification du profil employé {$user->full_name}",
+            $user,
+            tags: ['employee', 'modification']
+        );
+
+        return $this->sendResponse(
+            new UserResource($user->fresh('userType')),
+            'Employé mis à jour avec succès.'
         );
     }
 
@@ -114,7 +279,20 @@ class UserManagementController extends BaseController
 
         $this->authorize('update', $user);
 
-        $user->update(['is_active' => true]);
+        if ($refused = $this->refusePendingActivation($user, request())) {
+            return $refused;
+        }
+
+        $metadata = $user->metadata ?? [];
+        unset($metadata['pending_admin_activation']);
+        $user->update(['is_active' => true, 'metadata' => $metadata]);
+
+        AuditLogger::log(
+            'user.activated',
+            "Activation du compte de {$user->full_name} ({$user->email})",
+            $user,
+            tags: ['user', 'activation']
+        );
 
         return $this->sendResponse(
             new UserResource($user->load('userType')),
@@ -133,6 +311,13 @@ class UserManagementController extends BaseController
 
         $user->update(['is_active' => false]);
         $user->tokens()->delete();
+
+        AuditLogger::log(
+            'user.deactivated',
+            "Désactivation du compte de {$user->full_name} ({$user->email})",
+            $user,
+            tags: ['user', 'desactivation']
+        );
 
         return $this->sendResponse(
             new UserResource($user->load('userType')),
@@ -155,6 +340,13 @@ class UserManagementController extends BaseController
 
         $user->update(['email_verified_at' => now()]);
 
+        AuditLogger::log(
+            'user.email_verified',
+            "Validation manuelle de l'email pour {$user->full_name} ({$user->email})",
+            $user,
+            tags: ['user', 'email_verification']
+        );
+
         return $this->sendResponse(
             new UserResource($user->load('userType')),
             'Adresse e-mail vérifiée avec succès.'
@@ -176,6 +368,13 @@ class UserManagementController extends BaseController
 
         $user->update(['password' => Hash::make($request->password)]);
         $user->tokens()->delete();
+
+        AuditLogger::log(
+            'user.password_reset',
+            "Réinitialisation manuelle du mot de passe pour {$user->full_name} ({$user->email})",
+            $user,
+            tags: ['user', 'password_reset']
+        );
 
         return $this->sendResponse([], 'Mot de passe réinitialisé avec succès.');
     }
@@ -201,6 +400,13 @@ class UserManagementController extends BaseController
             );
         }
 
+        AuditLogger::log(
+            'user.deleted',
+            "Suppression du compte utilisateur {$user->full_name} ({$user->email})",
+            $user,
+            tags: ['user', 'suppression']
+        );
+
         $user->delete();
 
         return $this->sendResponse([], 'Utilisateur supprimé avec succès.');
@@ -217,6 +423,13 @@ class UserManagementController extends BaseController
 
         $user->restore();
 
+        AuditLogger::log(
+            'user.restored',
+            "Restauration du compte utilisateur {$user->full_name} ({$user->email})",
+            $user,
+            tags: ['user', 'restauration']
+        );
+
         return $this->sendResponse(
             new UserResource($user),
             'Utilisateur restauré avec succès.'
@@ -232,13 +445,20 @@ class UserManagementController extends BaseController
 
         $this->authorize('forceDelete', $user);
 
+        AuditLogger::log(
+            'user.force_deleted',
+            "Suppression définitive du compte utilisateur {$user->full_name} ({$user->email})",
+            $user,
+            tags: ['user', 'suppression_definitive']
+        );
+
         $user->forceDelete();
 
         return $this->sendResponse([], 'Utilisateur supprimé définitivement.');
     }
 
     /**
-     * Get user activity summary.
+     * Get user activity summary and audit log trail.
      */
     public function activity(string $uuid): JsonResponse
     {
@@ -251,6 +471,12 @@ class UserManagementController extends BaseController
         $totalSpent = $user->payments()->where('status', 'completed')->sum('amount');
         $lastLogin = $user->last_login_at;
         $accountAge = $user->created_at->diffInDays(now());
+
+        // Get audit logs performed BY this user
+        $auditLogs = AuditLog::where('user_id', $user->id)
+            ->orderByDesc('created_at')
+            ->limit(40)
+            ->get();
 
         return $this->sendResponse([
             'user_id' => $user->id,
@@ -265,6 +491,24 @@ class UserManagementController extends BaseController
             'account_age_days' => $accountAge,
             'is_active' => $user->is_active,
             'is_verified' => ! is_null($user->email_verified_at),
+            'audit_logs' => \App\Http\Resources\AuditLogResource::collection($auditLogs),
         ], 'Activité de l\'utilisateur récupérée avec succès.');
+    }
+
+    /**
+     * A staff account created by a Développeur with role A, B or D can only
+     * be switched on by an Administrator (safeguard, vtc_spec.md §8.2).
+     */
+    private function refusePendingActivation(User $user, Request $request): ?JsonResponse
+    {
+        if (! ($user->metadata['pending_admin_activation'] ?? false)) {
+            return null;
+        }
+
+        if (AdminRoles::roleOf($request->user()) === 'admin') {
+            return null;
+        }
+
+        return $this->sendError('Ce compte doit être activé par un Administrateur.', [], 403);
     }
 }

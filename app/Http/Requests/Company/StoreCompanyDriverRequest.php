@@ -11,6 +11,18 @@ class StoreCompanyDriverRequest extends FormRequest
         return $this->user() !== null;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('iban') && is_string($this->iban)) {
+            $cleanedIban = strtoupper(preg_replace('/\s+/', '', $this->iban));
+            $this->merge(['iban' => $cleanedIban ?: null]);
+        }
+        if ($this->has('bic') && is_string($this->bic)) {
+            $cleanedBic = strtoupper(preg_replace('/\s+/', '', $this->bic));
+            $this->merge(['bic' => $cleanedBic ?: null]);
+        }
+    }
+
     public function rules(): array
     {
         return [
@@ -22,7 +34,8 @@ class StoreCompanyDriverRequest extends FormRequest
             'date_of_birth' => ['sometimes', 'nullable', 'date', 'before:today'],
             'gender' => ['sometimes', 'nullable', 'in:male,female,other'],
             'address' => ['sometimes', 'nullable', 'string', 'max:500'],
-            'postal_code' => ['sometimes', 'nullable', 'string', 'max:20'],
+            // Mandatory for every account (client, chauffeur, société) — owner decision.
+            'postal_code' => ['required', 'string', 'max:20'],
             'city' => ['sometimes', 'nullable', 'string', 'max:100'],
 
             // Driver profile
@@ -35,23 +48,21 @@ class StoreCompanyDriverRequest extends FormRequest
             'max_passengers' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:8'],
             'bio' => ['sometimes', 'nullable', 'string', 'max:1000'],
 
-            // Banking. Required for every driver, however he was created:
-            // LCP pays him by virement and recovers its commission by
-            // prélèvement when a client pays him directly.
-            'iban' => ['required', 'string', 'min:15', 'max:34', 'regex:/^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/'],
+            // Banking. Optional for company-employed drivers: if provided, it is stored;
+            // if omitted, the company's own banking coordinates will be used.
+            'iban' => ['sometimes', 'nullable', 'string', 'min:15', 'max:34', 'regex:/^[A-Z]{2}[0-9]{2}[A-Z0-9]+$/'],
             'bic' => ['sometimes', 'nullable', 'string', 'min:8', 'max:11', 'regex:/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/'],
-            'bank_account_holder' => ['required', 'string', 'max:255'],
+            'bank_account_holder' => ['sometimes', 'nullable', 'string', 'max:255'],
         ];
     }
 
     public function messages(): array
     {
         return [
-            'iban.required' => 'Le RIB (IBAN) du chauffeur est requis.',
+            'postal_code.required' => 'Le code postal est obligatoire.',
             'iban.regex' => "Format d'IBAN invalide.",
             'bic.min' => 'Le BIC doit contenir 8 ou 11 caractères.',
             'bic.max' => 'Le BIC doit contenir 8 ou 11 caractères.',
-            'bank_account_holder.required' => 'Le titulaire du compte est requis.',
         ];
     }
 }

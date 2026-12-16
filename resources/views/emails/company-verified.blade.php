@@ -14,7 +14,7 @@
 <p>
     Après vérification de vos documents et de vos informations d'entreprise, nous sommes heureux
     de vous confirmer que votre société <strong>{{ $company->legal_name }}</strong> peut maintenant
-    utiliser la plateforme <strong>LCP VTC</strong>.
+    utiliser la plateforme <strong>Louer un Chauffeur Prestige</strong>.
 </p>
 
 <div class="info-box" style="border-left-color: #28a745;">
@@ -108,6 +108,6 @@
 </p>
 
 <p>
-    Bienvenue dans la famille <strong>LCP VTC</strong> ! 🚗
+    Bienvenue chez <strong>Louer un Chauffeur Prestige</strong> ! 🚗
 </p>
 @endsection

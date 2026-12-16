@@ -21,6 +21,7 @@ class PromoCodeResource extends JsonResource
             'discount_type' => $this->discount_type,
             'discount_value' => (float) $this->discount_value,
             'target_type' => $this->target_type,
+            'service_scope' => $this->service_scope ?? 'lcp',
             'starts_at' => $this->starts_at?->toIso8601String(),
             'max_uses' => $this->max_uses,
             'used_count' => $this->used_count,

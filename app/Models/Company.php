@@ -45,6 +45,9 @@ class Company extends Model
         'logo_url',
         'description',
         'metadata',
+        'blocked_at',
+        'block_reason',
+        'block_source',
     ];
 
     protected $casts = [
@@ -52,6 +55,7 @@ class Company extends Model
         'is_verified' => 'boolean',
         'verified_at' => 'datetime',
         'metadata' => 'array',
+        'blocked_at' => 'datetime',
     ];
 
     protected static function boot()

@@ -13,7 +13,7 @@
 
 <p>
     Après vérification de vos documents et de vos informations, nous sommes heureux de vous confirmer
-    que vous pouvez maintenant commencer à accepter des courses sur la plateforme <strong>LCP VTC</strong>.
+    que vous pouvez maintenant commencer à accepter des courses sur la plateforme <strong>Louer un Chauffeur Prestige</strong>.
 </p>
 
 <div class="info-box" style="border-left-color: #28a745;">
@@ -92,6 +92,6 @@
 </p>
 
 <p>
-    Bienvenue dans l'équipe <strong>LCP VTC</strong> ! 🚗
+    Bienvenue dans l'équipe <strong>Louer un Chauffeur Prestige</strong> ! 🚗
 </p>
 @endsection

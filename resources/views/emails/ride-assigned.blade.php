@@ -13,7 +13,7 @@
     </p>
 
     <div class="info-box">
-        <h3 style="margin-top: 0; color: #667eea;">🚗 Nouvelle course</h3>
+        <h3 style="margin-top: 0; color: #DC2626;">🚗 Nouvelle course</h3>
 
         <div class="info-row">
             <span class="info-label">N° de course :</span>
@@ -62,7 +62,7 @@
 
         <div class="info-row">
             <span class="info-label">Durée estimée :</span>
-            <span class="info-value">{{ $ride->estimated_duration_min }} min</span>
+            <span class="info-value">{{ \App\Models\Ride::formatDuration($ride->estimated_duration_min) }}</span>
         </div>
 
         <div class="info-row">
@@ -97,7 +97,7 @@
     </p>
 
     <div class="info-box">
-        <h3 style="margin-top: 0; color: #667eea;">👨‍✈️ Votre chauffeur</h3>
+        <h3 style="margin-top: 0; color: #DC2626;">👨‍✈️ Votre chauffeur</h3>
 
         <div class="info-row">
             <span class="info-label">Nom :</span>
@@ -165,7 +165,7 @@
 
     <p class="text-muted" style="margin-top: 20px;">
         Votre chauffeur vous contactera quelques minutes avant l'heure de prise en charge.
-        Bon voyage avec LCP VTC !
+        Bon voyage avec Louer un Chauffeur Prestige !
     </p>
 @endif
 @endsection

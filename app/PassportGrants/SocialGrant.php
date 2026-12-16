@@ -2,10 +2,10 @@
 
 namespace App\PassportGrants;
 
-
 use DateInterval;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Laravel\Passport\Bridge\User;
 use League\OAuth2\Server\Entities\ClientEntityInterface;
 use League\OAuth2\Server\Entities\UserEntityInterface;
@@ -16,13 +16,9 @@ use League\OAuth2\Server\RequestEvent;
 use League\OAuth2\Server\ResponseTypes\ResponseTypeInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use RuntimeException;
-use Illuminate\Support\Str;
 
 class SocialGrant extends AbstractGrant
 {
-    /**
-     * @param RefreshTokenRepositoryInterface $refreshTokenRepository
-     */
     public function __construct(
         RefreshTokenRepositoryInterface $refreshTokenRepository
     ) {
@@ -65,10 +61,8 @@ class SocialGrant extends AbstractGrant
     }
 
     /**
-     * @param ServerRequestInterface $request
-     * @param ClientEntityInterface $client
-     *
      * @return UserEntityInterface
+     *
      * @throws OAuthServerException
      */
     protected function validateUser(ServerRequestInterface $request, ClientEntityInterface $client)
@@ -110,21 +104,20 @@ class SocialGrant extends AbstractGrant
     /**
      * Retrieve a user by the given provider.
      *
-     * @param string $provider
-     * @param string $accessToken
-     * @param string|null $email
-     * @param string|null $providerId
-     * @param string $grantType
-     * @param ClientEntityInterface $clientEntity
-     *
+     * @param  string  $provider
+     * @param  string  $accessToken
+     * @param  string|null  $email
+     * @param  string|null  $providerId
+     * @param  string  $grantType
      * @return UserEntityInterface|null
+     *
      * @throws OAuthServerException
      */
-    private function getUserEntityByProvider($provider, $accessToken, $email = null, $providerId = null, $grantType, ClientEntityInterface $clientEntity)
+    private function getUserEntityByProvider($provider, $accessToken, $email, $providerId, $grantType, ClientEntityInterface $clientEntity)
     {
         $providerModel = config('auth.guards.api.provider');
 
-        if (is_null($model = config('auth.providers.' . $providerModel . '.model'))) {
+        if (is_null($model = config('auth.providers.'.$providerModel.'.model'))) {
             throw new RuntimeException('Unable to determine authentication model from configuration.');
         }
 
@@ -142,24 +135,24 @@ class SocialGrant extends AbstractGrant
     /**
      * Handle Google provider authentication
      *
-     * @param string $model
-     * @param string $accessToken
-     * @param string|null $email
+     * @param  string  $model
+     * @param  string  $accessToken
+     * @param  string|null  $email
      * @return UserEntityInterface|null
      */
     private function handleGoogleProvider($model, $accessToken, $email = null)
     {
         try {
-            $client = new \GuzzleHttp\Client();
+            $client = new \GuzzleHttp\Client;
 
             // Verify the token
             $tokenInfoResponse = $client->get('https://www.googleapis.com/oauth2/v3/tokeninfo', [
-                'query' => ['access_token' => $accessToken]
+                'query' => ['access_token' => $accessToken],
             ]);
 
             $tokenInfo = json_decode($tokenInfoResponse->getBody(), true);
 
-            if (!isset($tokenInfo['sub'])) {
+            if (! isset($tokenInfo['sub'])) {
                 return null;
             }
 
@@ -167,7 +160,7 @@ class SocialGrant extends AbstractGrant
 
             // Get user profile
             $userInfoResponse = $client->get('https://www.googleapis.com/oauth2/v3/userinfo', [
-                'headers' => ['Authorization' => 'Bearer ' . $accessToken]
+                'headers' => ['Authorization' => 'Bearer '.$accessToken],
             ]);
 
             $userInfo = json_decode($userInfoResponse->getBody(), true);
@@ -180,12 +173,12 @@ class SocialGrant extends AbstractGrant
             $user = (new $model)->where('google_id', $googleId)->first();
 
             // If user not found by Google ID, try email
-            if (!$user && $userEmail) {
+            if (! $user && $userEmail) {
                 $user = (new $model)->where('email', $userEmail)->first();
             }
 
             // Create or update user
-            if (!$user) {
+            if (! $user) {
                 // Create new user
                 $user = (new $model)->create([
                     'name' => $name,
@@ -194,7 +187,7 @@ class SocialGrant extends AbstractGrant
                     'password' => Hash::make(Str::random(16)),
                     'google_id' => $googleId,
                 ]);
-            } else if ($user->google_id !== $googleId) {
+            } elseif ($user->google_id !== $googleId) {
                 // Update user with Google ID
                 $user->google_id = $googleId;
                 $user->save();
@@ -202,7 +195,8 @@ class SocialGrant extends AbstractGrant
 
             return new User($user->getAuthIdentifier());
         } catch (\Exception $e) {
-            Log::error('Google authentication error: ' . $e->getMessage());
+            Log::error('Google authentication error: '.$e->getMessage());
+
             return null;
         }
     }
@@ -210,24 +204,24 @@ class SocialGrant extends AbstractGrant
     /**
      * Handle Facebook provider authentication
      *
-     * @param string $model
-     * @param string $accessToken
-     * @param string|null $email
-     * @param string|null $facebookId
+     * @param  string  $model
+     * @param  string  $accessToken
+     * @param  string|null  $email
+     * @param  string|null  $facebookId
      * @return UserEntityInterface|null
      */
     private function handleFacebookProvider($model, $accessToken, $email = null, $facebookId = null)
     {
         try {
-            $client = new \GuzzleHttp\Client();
+            $client = new \GuzzleHttp\Client;
 
             // If no Facebook ID was provided, we need to verify the token
-            if (!$facebookId) {
+            if (! $facebookId) {
                 $response = $client->get('https://graph.facebook.com/v18.0/me', [
                     'query' => [
                         'access_token' => $accessToken,
                         'fields' => 'id,name,email',
-                    ]
+                    ],
                 ]);
 
                 $userData = json_decode($response->getBody(), true);
@@ -236,7 +230,7 @@ class SocialGrant extends AbstractGrant
                 $name = $userData['name'] ?? '';
                 $userEmail = $userData['email'] ?? $email;
 
-                if (!$facebookId) {
+                if (! $facebookId) {
                     return null;
                 }
             } else {
@@ -245,7 +239,7 @@ class SocialGrant extends AbstractGrant
                     'query' => [
                         'access_token' => $accessToken,
                         'fields' => 'name,email',
-                    ]
+                    ],
                 ]);
 
                 $userData = json_decode($response->getBody(), true);
@@ -257,12 +251,12 @@ class SocialGrant extends AbstractGrant
             $user = (new $model)->where('facebook_id', $facebookId)->first();
 
             // If user not found by Facebook ID, try email
-            if (!$user && $userEmail) {
+            if (! $user && $userEmail) {
                 $user = (new $model)->where('email', $userEmail)->first();
             }
 
             // Create or update user
-            if (!$user) {
+            if (! $user) {
                 // Create new user
                 $user = (new $model)->create([
                     'name' => $name,
@@ -270,7 +264,7 @@ class SocialGrant extends AbstractGrant
                     'password' => Hash::make(Str::random(16)),
                     'facebook_id' => $facebookId,
                 ]);
-            } else if ($user->facebook_id !== $facebookId) {
+            } elseif ($user->facebook_id !== $facebookId) {
                 // Update user with Facebook ID
                 $user->facebook_id = $facebookId;
                 $user->save();
@@ -278,7 +272,8 @@ class SocialGrant extends AbstractGrant
 
             return new User($user->getAuthIdentifier());
         } catch (\Exception $e) {
-            Log::error('Facebook authentication error: ' . $e->getMessage());
+            Log::error('Facebook authentication error: '.$e->getMessage());
+
             return null;
         }
     }

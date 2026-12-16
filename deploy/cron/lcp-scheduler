@@ -1,0 +1,20 @@
+# LCP — Laravel scheduler
+#
+# Runs every minute; Laravel decides which scheduled tasks are due
+# (see routes/console.php). Without it no time-based job runs: VTC
+# reminders, document expiry checks, ride unlocks, payout batches.
+#
+# Install (as the user that owns the app files, usually www-data):
+#   1. Replace /var/www/louer-chauffeur-prestige-api with the real path
+#      and /usr/bin/php with `which php` on the server.
+#   2. sudo cp deploy/cron/lcp-scheduler /etc/cron.d/lcp-scheduler
+#      sudo chmod 644 /etc/cron.d/lcp-scheduler
+#   (or paste the line below, without the user column, into `crontab -e`
+#    for that user)
+#
+# Check: GET /api/admin/system/scheduler returns "running": true within
+# a minute, or run `php artisan schedule:list`.
+#
+# /etc/cron.d format: minute hour day month weekday USER command
+
+* * * * * www-data cd /var/www/louer-chauffeur-prestige-api && /usr/bin/php artisan schedule:run >> /dev/null 2>&1

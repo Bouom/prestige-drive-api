@@ -8,11 +8,11 @@
 </div>
 
 <p>
-    Votre course avec <strong>LCP VTC</strong> est maintenant terminée. Nous espérons que vous avez apprécié votre trajet !
+    Votre course avec <strong>Louer un Chauffeur Prestige</strong> est maintenant terminée. Nous espérons que vous avez apprécié votre trajet !
 </p>
 
 <div class="info-box">
-    <h3 style="margin-top: 0; color: #667eea;">✅ Résumé de votre course</h3>
+    <h3 style="margin-top: 0; color: #DC2626;">✅ Résumé de votre course</h3>
 
     <div class="info-row">
         <span class="info-label">N° de course :</span>
@@ -50,14 +50,14 @@
 
     <div class="info-row">
         <span class="info-label">Durée :</span>
-        <span class="info-value">{{ $ride->actual_duration_min ?? $ride->estimated_duration_min }} minutes</span>
+        <span class="info-value">{{ \App\Models\Ride::formatDuration($ride->actual_duration_min ?? $ride->estimated_duration_min) }}</span>
     </div>
 
     <div class="divider"></div>
 
     <div class="info-row">
         <span class="info-label">💰 Montant payé :</span>
-        <span class="info-value"><strong style="font-size: 18px; color: #667eea;">{{ number_format($ride->final_price, 2) }} €</strong></span>
+        <span class="info-value"><strong style="font-size: 18px; color: #DC2626;">{{ number_format($ride->final_price, 2) }} €</strong></span>
     </div>
 
     @if($ride->payment_status === 'paid')
@@ -86,7 +86,7 @@
 <div class="divider"></div>
 
 <p class="text-muted">
-    Merci d'avoir choisi <strong>LCP VTC</strong> pour votre déplacement.
+    Merci d'avoir choisi <strong>Louer un Chauffeur Prestige</strong> pour votre déplacement.
     Nous espérons vous revoir très bientôt !
 </p>
 @endsection

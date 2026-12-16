@@ -29,6 +29,7 @@ use App\Services\PricingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class RideController extends BaseController
@@ -79,24 +80,44 @@ class RideController extends BaseController
         $user = $request->user();
         $query = Ride::with([
             'customer', 'driver.user', 'driver.company', 'company', 'driverCompany',
-            'vehicle.vehicleModel.vehicleBrand', 'tripType',
+            'vehicle.vehicleModel.vehicleBrand', 'tripType', 'waypoints',
         ]);
 
         // Scope by the space the caller is browsing, not by who they are: a
         // chauffeur in "Espace Client" wants the rides he booked, not the
         // ones he drove.
         match ($this->resolveSpace($request, $user)) {
-            // Admin sees every ride.
-            'admin' => null,
-            'driver' => $query->where('driver_id', $user->driverProfile->id),
-            // A société's own space covers both sides: what it booked, and
-            // what its drivers were assigned.
-            'company' => $query->where(function ($q) use ($user) {
+            // Admin sees every ride (including hidden ones, unless filtered).
+            'admin' => $request->has('is_hidden_from_users')
+                ? $query->where('is_hidden_from_users', $request->boolean('is_hidden_from_users'))
+                : null,
+
+            // Chauffeur: sees pool of available rides, or rides assigned to him. Never sees hidden rides.
+            'driver' => $query->where('is_hidden_from_users', false)->where(function ($q) use ($user, $request) {
+                $driverProfile = $user->driverProfile;
+                $driverId = $driverProfile?->id;
+
+                if ($request->input('scope') === 'available' || $request->boolean('available')) {
+                    $q->whereIn('status', ['confirmed', 'pending'])->whereNull('driver_id');
+                } elseif ($request->input('scope') === 'mine' || $request->boolean('mine')) {
+                    $q->where('driver_id', $driverId);
+                } else {
+                    $q->where('driver_id', $driverId)
+                      ->orWhere(function ($pool) {
+                          $pool->whereIn('status', ['confirmed', 'pending'])->whereNull('driver_id');
+                      });
+                }
+            }),
+
+            // A société's own space covers both sides: what it booked, and what its drivers were assigned.
+            'company' => $query->where('is_hidden_from_users', false)->where(function ($q) use ($user) {
                 $companyIds = $user->companies()->pluck('companies.id');
                 $q->whereIn('company_id', $companyIds)
                     ->orWhereIn('driver_company_id', $companyIds);
             }),
-            default => $query->where('customer_id', $user->id),
+
+            // Customer sees only non-hidden rides they booked.
+            default => $query->where('customer_id', $user->id)->where('is_hidden_from_users', false),
         };
 
         if ($request->has('status')) {
@@ -338,11 +359,49 @@ class RideController extends BaseController
     }
 
     /**
+     * Get details of a single quote (public/guest or authenticated client).
+     */
+    public function showQuote(int $id): JsonResponse
+    {
+        $quote = RideQuote::with([
+            'user',
+            'tripType',
+            'vehicleBrand',
+            'vehicleModel',
+            'convertedToRide',
+        ])->findOrFail($id);
+
+        return $this->sendResponse(
+            new RideQuoteResource($quote),
+            'Détails de la simulation récupérés avec succès.'
+        );
+    }
+
+    /**
      * Get the authenticated user's ride quotes (simulations).
      */
     public function myQuotes(Request $request): AnonymousResourceCollection
     {
-        $quotes = RideQuote::where('user_id', $request->user()->id)
+        $userId = $request->user()->id;
+
+        // Auto-link any unconsumed quotes whose ride was already booked by this user
+        $unlinkedQuotes = RideQuote::where('user_id', $userId)
+            ->whereNull('converted_to_ride_id')
+            ->get();
+
+        foreach ($unlinkedQuotes as $quote) {
+            $matchingRide = Ride::where('customer_id', $userId)
+                ->where('pickup_address', $quote->pickup_address)
+                ->where('dropoff_address', $quote->dropoff_address)
+                ->latest()
+                ->first();
+
+            if ($matchingRide) {
+                $quote->update(['converted_to_ride_id' => $matchingRide->id]);
+            }
+        }
+
+        $quotes = RideQuote::where('user_id', $userId)
             ->whereNull('converted_to_ride_id')
             ->with(['tripType', 'vehicleBrand', 'vehicleModel'])
             ->orderByDesc('created_at')
@@ -396,15 +455,18 @@ class RideController extends BaseController
             }
         }
 
-        // A société books as itself, never as a private client, so the ride
-        // belongs to the company from the moment it is created. This is what
-        // Espace Société lists on.
-        $companyId = $request->user()->isCompany()
-            ? $request->user()->companies()->value('companies.id')
+        // A client or société books as itself; when an admin books on behalf of a
+        // client from a quote, the ride belongs to the client specified on the quote.
+        $customerUser = ($quote && $quote->user_id && $request->user()->isAdmin())
+            ? $quote->user
+            : $request->user();
+
+        $companyId = $customerUser->isCompany()
+            ? $customerUser->companies()->value('companies.id')
             : null;
 
         $ride = Ride::create([
-            'customer_id' => $request->user()->id,
+            'customer_id' => $customerUser->id,
             'company_id' => $companyId,
 
             // Route and trip parameters: taken from the quote when there is
@@ -526,7 +588,7 @@ class RideController extends BaseController
 
             // A quote belongs to the client who generated it. Guest quotes
             // carry no user_id until they are claimed at booking.
-            if ($quote->user_id !== null && $quote->user_id !== $request->user()->id) {
+            if ($quote->user_id !== null && $quote->user_id !== $request->user()->id && ! $request->user()->isAdmin()) {
                 throw new \DomainException("Ce devis n'est pas le vôtre.");
             }
 
@@ -537,6 +599,17 @@ class RideController extends BaseController
             if ($quote->expires_at && $quote->expires_at->isPast()) {
                 throw new \DomainException('Ce devis a expiré. Veuillez en générer un nouveau.');
             }
+        } else {
+            // Fallback: look for a recent unconsumed quote for this user matching the route
+            $quote = RideQuote::where(function ($q) use ($request) {
+                $q->where('user_id', $request->user()->id)
+                    ->orWhere('guest_email', $request->user()->email);
+            })
+                ->whereNull('converted_to_ride_id')
+                ->where('pickup_address', $request->pickup_address)
+                ->where('dropoff_address', $request->dropoff_address)
+                ->latest()
+                ->first();
         }
 
         // Booking straight through without a quote: measure the journey now.
@@ -582,15 +655,32 @@ class RideController extends BaseController
             'customer_type' => $request->customer_type,
         ];
 
+        $pricingOptions = [
+            'discount_code' => $trip['discount_code'],
+            'customer_type' => $trip['customer_type'],
+        ];
+
+        if ($quote) {
+            if ($quote->rate_per_km !== null) {
+                $pricingOptions['custom_rate_per_km'] = (float) $quote->rate_per_km;
+            }
+            if ($quote->return_fee !== null) {
+                $pricingOptions['custom_return_fee'] = (float) $quote->return_fee;
+            }
+            if ($quote->discount_amount !== null && $quote->discount_authorized_by !== null) {
+                $customDiscount = collect($quote->pricing_breakdown['discounts'] ?? [])
+                    ->firstWhere('source', 'custom_discount');
+                $pricingOptions['custom_discount_amount'] = $customDiscount['amount'] ?? (float) $quote->discount_amount;
+                $pricingOptions['discount_authorized_by'] = $quote->discount_authorized_by;
+            }
+        }
+
         $pricing = $this->pricingService->calculate(
             distanceKm: $trip['estimated_distance_km'],
             isRoundTrip: $trip['is_round_trip'],
             tripTypeId: $trip['trip_type_id'],
-            options: [
-                'discount_code' => $trip['discount_code'],
-                'customer_type' => $trip['customer_type'],
-            ],
-            user: $request->user(),
+            options: $pricingOptions,
+            user: $quote?->user ?? $request->user(),
         );
 
         // The client accepted a specific price. If the tariff moved since,
@@ -630,10 +720,54 @@ class RideController extends BaseController
 
         $this->authorize('update', $ride);
 
-        $ride->update($request->validated());
+        $data = $request->validated();
+
+        if ($request->user()->isAdmin() && isset($data['final_price'])) {
+            $finalPrice = (float) $data['final_price'];
+            $basePrice = isset($data['base_price']) ? (float) $data['base_price'] : round($finalPrice / 1.20, 2);
+            $taxes = round($finalPrice - $basePrice, 2);
+
+            ['fee' => $platformFee, 'earnings' => $driverEarnings] = $this->pricingService->commissionFor($finalPrice);
+
+            $data['final_price'] = $finalPrice;
+            $data['base_price'] = $basePrice;
+            $data['total_price'] = $basePrice;
+            $data['taxes'] = $taxes;
+            $data['platform_fee'] = $platformFee;
+            $data['driver_earnings'] = $driverEarnings;
+        }
+
+        if (isset($data['payment_type'])) {
+            if ($data['payment_type'] === 'advance') {
+                $baseForAdvance = isset($data['final_price']) ? (float) $data['final_price'] : (float) $ride->final_price;
+                $data['advance_amount'] = round($baseForAdvance / 3, 2);
+            } elseif ($data['payment_type'] === 'full') {
+                $data['advance_amount'] = null;
+            }
+        }
+
+        // Handle waypoints if provided
+        if ($request->has('waypoints')) {
+            $ride->waypoints()->delete();
+            $waypoints = $request->input('waypoints') ?? [];
+            foreach ($waypoints as $index => $wp) {
+                if (! empty($wp['address'])) {
+                    $ride->waypoints()->create([
+                        'sequence' => $wp['sequence'] ?? ($index + 1),
+                        'address' => $wp['address'],
+                        'latitude' => $wp['latitude'] ?? 0,
+                        'longitude' => $wp['longitude'] ?? 0,
+                        'waypoint_type' => 'stop',
+                    ]);
+                }
+            }
+            unset($data['waypoints']);
+        }
+
+        $ride->update($data);
 
         return $this->sendResponse(
-            new RideResource($ride->fresh(['customer', 'driver', 'tripType'])),
+            new RideResource($ride->fresh(['customer', 'driver.user', 'driver.company', 'vehicle.vehicleModel.vehicleBrand', 'tripType', 'waypoints'])),
             'Course mise à jour avec succès.'
         );
     }
@@ -654,6 +788,8 @@ class RideController extends BaseController
             'cancellation_reason' => $request->cancellation_reason,
         ]);
 
+        $ride->recordStatusChange('cancelled_by_admin', $request->cancellation_reason, $request->user());
+
         $ride->driver?->increment('cancelled_rides');
 
         $this->notificationService->sendRideCancelledNotification($ride->fresh(['customer']));
@@ -673,6 +809,30 @@ class RideController extends BaseController
         $ride = Ride::where('uuid', $uuid)->firstOrFail();
 
         $this->authorize('requestCancellation', $ride);
+
+        // If ride is pending with no driver assigned and no payment made, cancel immediately
+        if ($ride->status === 'pending' && is_null($ride->driver_id) && ((float) $ride->amount_paid) == 0.0) {
+            $ride->update([
+                'status' => 'cancelled_by_customer',
+                'cancelled_at' => now(),
+                'cancellation_reason' => $request->cancellation_reason,
+            ]);
+
+            $this->notificationService->notifyAdmin(
+                'ride_cancelled',
+                'Réservation annulée par le client',
+                [
+                    'Client' => $request->user()->full_name.' ('.$request->user()->email.')',
+                    'Référence course' => $ride->booking_reference,
+                    'Motif' => $request->cancellation_reason,
+                ]
+            );
+
+            return $this->sendResponse(
+                new RideResource($ride),
+                'Votre réservation a été annulée avec succès.'
+            );
+        }
 
         $ride->update([
             'cancellation_requested_at' => now(),
@@ -715,6 +875,8 @@ class RideController extends BaseController
             'driver_notes' => $request->filled('driver_notes') ? $request->driver_notes : $ride->driver_notes,
         ]);
 
+        $ride->recordStatusChange('in_progress', 'Course démarrée', $request->user());
+
         return $this->sendResponse(
             new RideResource($ride->fresh(['customer', 'driver.user', 'driver.company', 'tripType', 'media'])),
             'Course démarrée.'
@@ -747,6 +909,8 @@ class RideController extends BaseController
             'platform_fee' => $split['fee'],
             'driver_earnings' => $driverEarnings,
         ]);
+
+        $ride->recordStatusChange('completed', 'Course terminée', $request->user());
 
         if ($ride->driver) {
             $ride->driver->increment('total_rides');
@@ -929,7 +1093,8 @@ class RideController extends BaseController
     }
 
     /**
-     * Delete a ride (soft delete).
+     * Delete/hide a ride online (admin only).
+     * The ride remains in the database and visible to admin, but is hidden from both client and driver.
      */
     public function destroy(string $uuid): JsonResponse
     {
@@ -937,9 +1102,39 @@ class RideController extends BaseController
 
         $this->authorize('delete', $ride);
 
-        $ride->delete();
+        $ride->update(['is_hidden_from_users' => true]);
+        $ride->recordStatusChange($ride->status, 'Course supprimée en ligne (masquée pour le client et le chauffeur)', auth()->user());
 
-        return $this->sendResponse([], 'Course supprimée avec succès.');
+        return $this->sendResponse(
+            new RideResource($ride->fresh(['customer', 'driver.user', 'vehicle.vehicleModel.vehicleBrand', 'tripType'])),
+            'Course masquée en ligne avec succès. Elle reste conservée et consultable côté administration.'
+        );
+    }
+
+    /**
+     * Hide a ride from public/client/driver views (admin only).
+     */
+    public function hide(Request $request, string $uuid): JsonResponse
+    {
+        return $this->destroy($uuid);
+    }
+
+    /**
+     * Unhide/restore a ride online (admin only).
+     */
+    public function unhide(Request $request, string $uuid): JsonResponse
+    {
+        $ride = Ride::where('uuid', $uuid)->firstOrFail();
+
+        $this->authorize('hide', $ride);
+
+        $ride->update(['is_hidden_from_users' => false]);
+        $ride->recordStatusChange($ride->status, 'Course réaffichée en ligne par l\'administrateur', $request->user());
+
+        return $this->sendResponse(
+            new RideResource($ride->fresh(['customer', 'driver.user', 'vehicle.vehicleModel.vehicleBrand', 'tripType'])),
+            'Course réaffichée en ligne avec succès.'
+        );
     }
 
     /**
@@ -1000,7 +1195,7 @@ class RideController extends BaseController
         $data = $eligible->map(function (array $entry) {
             /** @var \App\Models\DriverProfile $driver */
             $driver = $entry['driver'];
-            /** @var ?Ride $conflict */
+            /** @var Ride|\App\Models\VtcRide|null $conflict */
             $conflict = $entry['conflicting_ride'];
 
             return [
@@ -1055,6 +1250,10 @@ class RideController extends BaseController
             return $this->sendError('Ce chauffeur n\'est pas approuvé.', [], 422);
         }
 
+        if ($driver->isBlocked()) {
+            return $this->sendError('Ce chauffeur est bloqué (document expiré ou décision de l\'administration).', [], 422);
+        }
+
         $ride->update([
             'driver_id' => $driver->id,
             'vehicle_id' => $driver->vehicle_id,
@@ -1077,9 +1276,251 @@ class RideController extends BaseController
             $this->notificationService->sendDirectPaymentNotification($ride->fresh(['customer', 'driver.user']));
         }
 
+        $ride->recordStatusChange('assigned', 'Course attribuée par l\'administrateur au chauffeur '.$driverUser->full_name, $request->user());
+
         return $this->sendResponse(
             new RideResource($ride->fresh(['customer', 'driver.user', 'driver.company', 'vehicle.vehicleModel.vehicleBrand', 'tripType'])),
-            'Chauffeur assigné avec succès.'
+            'Chauffeur attribué avec succès.'
         );
+    }
+
+    /**
+     * Unassign the driver from an assigned ride (admin only).
+     * The ride passes to 'pending' (on hold) so drivers can see it but cannot take it until admin activates it.
+     */
+    public function unassignDriver(Request $request, string $uuid): JsonResponse
+    {
+        $ride = Ride::where('uuid', $uuid)->firstOrFail();
+
+        $this->authorize('unassignDriver', $ride);
+
+        if (! $ride->driver_id) {
+            return $this->sendError('Aucun chauffeur n\'est attribué à cette course.', [], 422);
+        }
+
+        if (in_array($ride->status, ['in_progress', 'completed'])) {
+            return $this->sendError('Impossible de retirer le chauffeur d\'une course déjà démarrée ou terminée.', [], 422);
+        }
+
+        $oldDriverName = $ride->driver?->user?->full_name ?? 'Inconnu';
+
+        $ride->update([
+            'driver_id' => null,
+            'vehicle_id' => null,
+            'driver_company_id' => null,
+            'accepted_at' => null,
+            'status' => 'pending',
+        ]);
+
+        $ride->recordStatusChange('pending', "Chauffeur ({$oldDriverName}) retiré par l'administrateur. Course remise en attente.", $request->user());
+
+        return $this->sendResponse(
+            new RideResource($ride->fresh(['customer', 'driver.user', 'driver.company', 'vehicle.vehicleModel.vehicleBrand', 'tripType'])),
+            'Chauffeur retiré avec succès. La course a été remise en attente.'
+        );
+    }
+
+    /**
+     * Driver claims an available confirmed ride from the pool (first come, first served).
+     */
+    public function claim(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user->isDriver() || ! $user->driverProfile) {
+            return $this->sendError('Seuls les chauffeurs peuvent prendre une course.', [], 403);
+        }
+
+        $driver = $user->driverProfile;
+        if (! $driver->is_verified) {
+            return $this->sendError('Votre profil chauffeur doit être validé par l\'administration pour prendre des courses.', [], 403);
+        }
+
+        if ($driver->isBlocked()) {
+            return $this->sendError('Votre compte est bloqué (document expiré ou décision de l\'administration). Mettez vos documents à jour pour reprendre des courses.', [], 403);
+        }
+
+        // Already booked on the VTC service at that time.
+        $claimedRide = Ride::where('uuid', $uuid)->first();
+        if ($claimedRide && ($vtc = app(DriverMatchingService::class)->findOverlappingVtcRide($driver, $claimedRide))) {
+            return $this->sendError("Vous avez déjà la course VTC {$vtc->booking_reference} sur ce créneau.", [], 409);
+        }
+
+        return DB::transaction(function () use ($uuid, $user, $driver) {
+            $ride = Ride::where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+
+            $this->authorize('claim', $ride);
+
+            if ($ride->is_hidden_from_users) {
+                return $this->sendError('Cette course n\'est plus disponible.', [], 404);
+            }
+
+            if ($ride->status !== 'confirmed' || ! is_null($ride->driver_id)) {
+                return $this->sendError('Cette course a déjà été prise ou n\'est plus disponible.', [], 409);
+            }
+
+            $ride->update([
+                'driver_id' => $driver->id,
+                'vehicle_id' => $driver->vehicle_id,
+                'driver_company_id' => $driver->company_id,
+                'status' => 'assigned',
+                'accepted_at' => now(),
+            ]);
+
+            $ride->recordStatusChange('assigned', 'Course prise par le chauffeur '.$user->full_name, $user);
+
+            // Notify customer that a driver took the ride
+            $this->notificationService->sendDriverAssignedNotification($ride->fresh(['customer', 'driver.user', 'driver.company']));
+
+            if (in_array($ride->payment_channel, ['cash', 'cheque'], true)) {
+                $this->notificationService->sendDirectPaymentNotification($ride->fresh(['customer', 'driver.user']));
+            }
+
+            // Notify admin
+            $this->notificationService->notifyAdmin(
+                'ride_claimed',
+                'Course prise par un chauffeur',
+                [
+                    'Chauffeur' => $user->full_name.' ('.$user->email.')',
+                    'Course' => $ride->booking_reference,
+                    'Départ' => $ride->pickup_address,
+                    'Arrivée' => $ride->dropoff_address,
+                    'Date' => $ride->scheduled_at?->format('d/m/Y à H:i'),
+                ]
+            );
+
+            return $this->sendResponse(
+                new RideResource($ride->fresh(['customer', 'driver.user', 'driver.company', 'vehicle.vehicleModel.vehicleBrand', 'tripType'])),
+                'Félicitations, vous avez pris en charge cette course avec succès !'
+            );
+        });
+    }
+
+    /**
+     * Driver declines/drops a previously taken ride before departure date with a mandatory reason.
+     */
+    public function decline(Request $request, string $uuid): JsonResponse
+    {
+        $request->validate([
+            'reason' => 'required|string|min:5|max:1000',
+        ], [
+            'reason.required' => 'Le motif du désistement est obligatoire.',
+            'reason.min' => 'Le motif doit contenir au moins 5 caractères.',
+        ]);
+
+        $user = $request->user();
+        if (! $user->isDriver() || ! $user->driverProfile) {
+            return $this->sendError('Action non autorisée.', [], 403);
+        }
+
+        return DB::transaction(function () use ($request, $uuid, $user) {
+            $ride = Ride::where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+
+            $this->authorize('decline', $ride);
+
+            if ($ride->scheduled_at && $ride->scheduled_at <= now()) {
+                return $this->sendError('La date de départ de la course est déjà arrivée ou dépassée. Vous ne pouvez plus vous désister directement.', [], 422);
+            }
+
+            if ($ride->status !== 'assigned') {
+                return $this->sendError('Impossible de vous désister d\'une course déjà démarrée ou terminée.', [], 422);
+            }
+
+            $driverName = $user->full_name;
+            $reason = $request->input('reason');
+
+            $ride->update([
+                'driver_id' => null,
+                'vehicle_id' => null,
+                'driver_company_id' => null,
+                'accepted_at' => null,
+                'status' => 'confirmed',
+                'driver_notes' => trim(($ride->driver_notes ? $ride->driver_notes."\n" : '')."Désistement ({$driverName}) le ".now()->format('d/m/Y H:i').' : '.$reason),
+            ]);
+
+            $ride->recordStatusChange('confirmed', "Désistement du chauffeur {$driverName} - Motif : {$reason}", $user);
+
+            // Re-broadcast to all OTHER active drivers that the ride is available again
+            $this->notificationService->notifyActiveDriversRideAvailable(
+                $ride->fresh(),
+                "La course {$ride->booking_reference} est de nouveau disponible suite au désistement d'un chauffeur.",
+                $user->id
+            );
+
+            // Notify admin
+            $this->notificationService->notifyAdmin(
+                'ride_declined',
+                'Désistement chauffeur sur une course',
+                [
+                    'Chauffeur' => $driverName.' ('.$user->email.')',
+                    'Course' => $ride->booking_reference,
+                    'Motif' => $reason,
+                    'Statut' => 'Remise en disponibilité (Confirmée)',
+                ]
+            );
+
+            return $this->sendResponse(
+                new RideResource($ride->fresh(['customer', 'tripType'])),
+                'Vous avez décliné la course. Elle a été remise à disposition des autres chauffeurs.'
+            );
+        });
+    }
+
+    /**
+     * Put a ride on hold (status pending) so drivers can see it but cannot claim it (admin only).
+     */
+    public function hold(Request $request, string $uuid): JsonResponse
+    {
+        $ride = Ride::where('uuid', $uuid)->firstOrFail();
+
+        $this->authorize('hold', $ride);
+
+        if (in_array($ride->status, ['in_progress', 'completed', 'cancelled_by_customer', 'cancelled_by_driver', 'cancelled_by_admin'])) {
+            return $this->sendError('Impossible de mettre en attente une course en cours, terminée ou annulée.', [], 422);
+        }
+
+        $ride->update([
+            'status' => 'pending',
+        ]);
+
+        $ride->recordStatusChange('pending', 'Course mise en attente par l\'administrateur', $request->user());
+
+        return $this->sendResponse(
+            new RideResource($ride->fresh(['customer', 'driver.user', 'vehicle.vehicleModel.vehicleBrand', 'tripType'])),
+            'Course mise en attente. Les chauffeurs peuvent la voir mais ne peuvent pas la prendre.'
+        );
+    }
+
+    /**
+     * Activate a ride so drivers can claim it (admin only).
+     */
+    public function activate(Request $request, string $uuid): JsonResponse
+    {
+        $ride = Ride::where('uuid', $uuid)->firstOrFail();
+
+        $this->authorize('activate', $ride);
+
+        $ride->update([
+            'status' => 'confirmed',
+            'date_confirmed_at' => now(),
+            'requires_date_confirmation' => false,
+        ]);
+
+        $ride->recordStatusChange('confirmed', 'Course activée par l\'administrateur', $request->user());
+
+        // Notify active drivers
+        $this->notificationService->notifyActiveDriversRideAvailable($ride->fresh());
+
+        return $this->sendResponse(
+            new RideResource($ride->fresh(['customer', 'driver.user', 'vehicle.vehicleModel.vehicleBrand', 'tripType'])),
+            'Course activée avec succès. Une notification a été envoyée aux chauffeurs actifs.'
+        );
+    }
+
+    /**
+     * Validate/confirm a ride (admin only).
+     */
+    public function validateRide(Request $request, string $uuid): JsonResponse
+    {
+        return $this->activate($request, $uuid);
     }
 }

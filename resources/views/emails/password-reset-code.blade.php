@@ -1,9 +1,30 @@
-<div>
-    <h1>Reset Your Password</h1>
-    <p>You have requested to reset your password. Use the following code to continue the reset process:: <strong>{{ $code }}</strong></p>
-    <p>This code will expire in 2 hours.</p>
-    Thanks,<br>
-{{ config('app.name') }}
+@extends('emails.layout')
 
-<small>Please do not reply to this email. This is an automated message.</small>
+@section('title', 'Réinitialisation de mot de passe')
+
+@section('content')
+<div class="greeting">
+    Bonjour,
 </div>
+
+<p>
+    Vous avez demandé la réinitialisation de votre mot de passe sur <strong>Louer un Chauffeur Prestige</strong>.
+    Utilisez le code suivant pour continuer la procédure :
+</p>
+
+<div class="text-center" style="margin: 25px 0;">
+    <span style="display: inline-block; background-color: #fef2f2; border: 2px solid #DC2626; color: #DC2626; font-family: monospace; font-size: 28px; font-weight: bold; letter-spacing: 6px; padding: 12px 24px; border-radius: 8px;">
+        {{ $code }}
+    </span>
+</div>
+
+<div class="info-box">
+    <p style="margin: 0; font-size: 13px;">
+        ⏱️ Ce code de sécurité expire dans <strong>2 heures</strong>. Ne le communiquez à personne.
+    </p>
+</div>
+
+<p class="text-muted">
+    Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet email en toute sécurité.
+</p>
+@endsection

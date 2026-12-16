@@ -9,7 +9,7 @@
 
 <p>
     Après examen de votre dossier, nous ne sommes malheureusement pas en mesure de valider
-    votre compte chauffeur sur <strong>LCP VTC</strong> pour le moment.
+    votre compte chauffeur sur <strong>Louer un Chauffeur Prestige</strong> pour le moment.
 </p>
 
 <div class="info-box" style="border-left-color: #dc3545;">

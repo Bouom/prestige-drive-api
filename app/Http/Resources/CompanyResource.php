@@ -100,6 +100,10 @@ class CompanyResource extends JsonResource
             // Status
             'is_active' => $this->is_active,
             'is_verified' => $this->is_verified,
+            // Expired document or admin decision (null = not blocked).
+            'blocked_at' => $this->blocked_at?->toIso8601String(),
+            'block_reason' => $this->block_reason,
+            'block_source' => $this->block_source,
 
             // Relationships
             'drivers' => DriverProfileResource::collection($this->whenLoaded('drivers')),

@@ -12,7 +12,7 @@
 </p>
 
 <p>
-    Nous vous informons que le document ci-dessous enregistré dans votre compte <strong>LCP VTC</strong>
+    Nous vous informons que le document ci-dessous enregistré dans votre compte <strong>Louer un Chauffeur Prestige</strong>
     arrive bientôt à expiration.
 </p>
 

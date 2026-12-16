@@ -8,7 +8,7 @@
 </div>
 
 <p>
-    Vous avez demandé la réinitialisation de votre mot de passe pour votre compte <strong>LCP VTC</strong>.
+    Vous avez demandé la réinitialisation de votre mot de passe pour votre compte <strong>Louer un Chauffeur Prestige</strong>.
 </p>
 
 <p>

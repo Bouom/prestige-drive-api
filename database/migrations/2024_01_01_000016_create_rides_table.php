@@ -35,7 +35,7 @@ return new class extends Migration
             $table->decimal('dropoff_longitude', 11, 8);
 
             // Timing
-            $table->timestamp('scheduled_at');
+            $table->dateTime('scheduled_at');
             $table->timestamp('accepted_at')->nullable();
             $table->timestamp('started_at')->nullable();
             $table->timestamp('completed_at')->nullable();

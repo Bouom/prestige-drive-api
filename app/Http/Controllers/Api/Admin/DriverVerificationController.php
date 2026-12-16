@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Api\BaseController;
 use App\Http\Resources\DriverProfileResource;
 use App\Models\DriverProfile;
+use App\Services\DocumentComplianceService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -95,6 +96,16 @@ class DriverVerificationController extends BaseController
             return $this->sendError(
                 "Ce chauffeur n'a pas enregistré de carte bancaire. Il ne peut pas être approuvé.",
                 [],
+                422
+            );
+        }
+
+        // Expired or missing required documents (enforce mode only, vtc_spec.md §5.5).
+        $documentBlockers = app(DocumentComplianceService::class)->lcpApprovalBlockers($driver);
+        if ($documentBlockers) {
+            return $this->sendError(
+                'Documents non conformes : '.implode(', ', $documentBlockers).'. Le chauffeur ne peut pas être approuvé.',
+                ['documents' => $documentBlockers],
                 422
             );
         }

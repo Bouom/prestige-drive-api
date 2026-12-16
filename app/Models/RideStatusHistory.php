@@ -10,6 +10,8 @@ class RideStatusHistory extends Model
 {
     use HasFactory;
 
+    protected $table = 'ride_status_history';
+
     const UPDATED_AT = null;
 
     protected $fillable = [

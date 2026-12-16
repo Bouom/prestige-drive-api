@@ -40,6 +40,8 @@ class DriverLedgerEntry extends Model
     protected $fillable = [
         'driver_profile_id',
         'ride_id',
+        'service_line',
+        'vtc_ride_id',
         'type',
         'amount',
         'currency',

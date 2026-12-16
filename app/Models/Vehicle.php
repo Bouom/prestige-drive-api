@@ -41,6 +41,9 @@ class Vehicle extends Model
         'insurance_expires_at',
         'photos',
         'metadata',
+        'blocked_at',
+        'block_reason',
+        'block_source',
     ];
 
     protected $casts = [
@@ -52,6 +55,7 @@ class Vehicle extends Model
         'features' => 'array',
         'photos' => 'array',
         'metadata' => 'array',
+        'blocked_at' => 'datetime',
     ];
 
     protected static function boot()

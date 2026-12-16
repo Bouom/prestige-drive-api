@@ -1,22 +1,29 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\AdminSimulationController;
 use App\Http\Controllers\Api\Admin\AuditLogController;
 use App\Http\Controllers\Api\Admin\CompanyLedgerController;
 use App\Http\Controllers\Api\Admin\CompanyVerificationController;
+use App\Http\Controllers\Api\Admin\ComplianceController;
 use App\Http\Controllers\Api\Admin\ContentManagementController;
 use App\Http\Controllers\Api\Admin\DriverLedgerController;
 use App\Http\Controllers\Api\Admin\DriverVerificationController;
 use App\Http\Controllers\Api\Admin\PaymentDashboardController;
+use App\Http\Controllers\Api\Admin\PayoutBatchController;
 use App\Http\Controllers\Api\Admin\PricingRuleController;
 use App\Http\Controllers\Api\Admin\PrixController;
 use App\Http\Controllers\Api\Admin\PromoCodeController;
 use App\Http\Controllers\Api\Admin\RetourChauffeurController;
+use App\Http\Controllers\Api\Admin\SchedulerStatusController;
+use App\Http\Controllers\Api\Admin\StaffController;
 use App\Http\Controllers\Api\Admin\StatisticsController;
 use App\Http\Controllers\Api\Admin\SystemSettingsController;
 use App\Http\Controllers\Api\Admin\UserManagementController;
+use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AppSettingController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CompanyController;
+use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\DriverProfileController;
 use App\Http\Controllers\Api\GoogleAuthController;
 use App\Http\Controllers\Api\NotificationController;
@@ -95,6 +102,14 @@ Route::get('/trip-types', [VehicleBrandController::class, 'tripTypes']);
 // Guest Price Quote (no auth required)
 Route::post('/rides/quote', [RideController::class, 'quote']);
 Route::put('/rides/quote/{id}', [RideController::class, 'updateQuote']);
+Route::get('/rides/quote/{id}', [RideController::class, 'showQuote']);
+Route::get('/payments/config', [PaymentController::class, 'config']);
+
+// Page visit — sent by the browser only after cookie consent
+Route::post('/activity/page-view', [ActivityController::class, 'pageView'])->middleware('throttle:60,1');
+
+// Contact message (public)
+Route::post('/contact', [ContactController::class, 'send'])->middleware('throttle:10,1');
 
 // ========================================================================
 // AUTHENTICATED ROUTES
@@ -114,13 +129,21 @@ Route::middleware('auth:api')->group(function () {
         Route::delete('/{uuid}', [RideController::class, 'destroy']);
 
         // Ride Actions
-        Route::post('/{uuid}/cancel', [RideController::class, 'cancel']); // Admin only — executes cancellation
+        Route::post('/{uuid}/claim', [RideController::class, 'claim']); // Driver only (take available ride)
+        Route::post('/{uuid}/decline', [RideController::class, 'decline']); // Driver only (decline assigned ride)
+        Route::post('/{uuid}/hold', [RideController::class, 'hold'])->middleware('staff.area:rides'); // Admin only (put on hold / pending)
+        Route::post('/{uuid}/activate', [RideController::class, 'activate'])->middleware('staff.area:rides'); // Admin only (activate / confirmed)
+        Route::post('/{uuid}/hide', [RideController::class, 'hide'])->middleware('staff.area:rides'); // Admin only (delete/hide online)
+        Route::post('/{uuid}/unhide', [RideController::class, 'unhide'])->middleware('staff.area:rides'); // Admin only (unhide/restore online)
+        Route::post('/{uuid}/cancel', [RideController::class, 'cancel'])->middleware('staff.area:rides'); // Admin only — executes cancellation
         Route::post('/{uuid}/request-cancellation', [RideController::class, 'requestCancellation']); // Customer/driver
         Route::post('/{uuid}/start', [RideController::class, 'start']); // Driver only
         Route::post('/{uuid}/complete', [RideController::class, 'complete']); // Driver only
-        Route::post('/{uuid}/assign', [RideController::class, 'assignDriver']); // Admin only
-        Route::get('/{uuid}/eligible-drivers', [RideController::class, 'eligibleDrivers']); // Admin only
-        Route::post('/{uuid}/mark-driver-paid', [RideController::class, 'markDriverPaid']); // Admin only
+        Route::post('/{uuid}/assign', [RideController::class, 'assignDriver'])->middleware('staff.area:rides'); // Admin only (attribuer)
+        Route::post('/{uuid}/unassign', [RideController::class, 'unassignDriver'])->middleware('staff.area:rides'); // Admin only (retirer)
+        Route::post('/{uuid}/validate', [RideController::class, 'validateRide'])->middleware('staff.area:rides'); // Admin only (validate / activate)
+        Route::get('/{uuid}/eligible-drivers', [RideController::class, 'eligibleDrivers'])->middleware('staff.area:rides'); // Admin only
+        Route::post('/{uuid}/mark-driver-paid', [RideController::class, 'markDriverPaid'])->middleware('staff.area:rides'); // Admin only
         Route::post('/{uuid}/payment-channel', [RideController::class, 'setPaymentChannel']); // Customer/admin
         Route::post('/{uuid}/collect', [RideController::class, 'collectPayment']); // Driver/admin
     });
@@ -236,7 +259,8 @@ Route::middleware('auth:api')->group(function () {
     // ADMIN ROUTES (Requires Admin Permission)
     // ====================================================================
 
-    Route::prefix('admin')->middleware('admin')->group(function () {
+    // `staff.area` checks the staff member's role against the section (vtc_spec.md §8.2).
+    Route::prefix('admin')->middleware(['admin', 'staff.area'])->group(function () {
 
         // Driver Verification
         Route::prefix('driver-verification')->group(function () {
@@ -311,6 +335,20 @@ Route::middleware('auth:api')->group(function () {
             Route::get('/{uuid}/activity', [UserManagementController::class, 'activity']);
             Route::post('/{id}/restore', [UserManagementController::class, 'restore']);
             Route::delete('/{id}/force-delete', [UserManagementController::class, 'forceDelete']);
+        });
+
+        // Employee Management
+        Route::prefix('employees')->group(function () {
+            Route::post('/', [UserManagementController::class, 'storeEmployee']);
+            Route::put('/{uuid}', [UserManagementController::class, 'updateEmployee']);
+        });
+
+        // Admin Simulations
+        Route::prefix('simulations')->group(function () {
+            Route::get('/', [AdminSimulationController::class, 'index']);
+            Route::post('/', [AdminSimulationController::class, 'store']);
+            Route::get('/{id}', [AdminSimulationController::class, 'show']);
+            Route::post('/{id}/charge-card', [AdminSimulationController::class, 'chargeCard']);
         });
 
         // Statistics & Reports
@@ -407,5 +445,39 @@ Route::middleware('auth:api')->group(function () {
             Route::post('/{promoCode}/deactivate', [PromoCodeController::class, 'deactivate']);
             Route::delete('/{promoCode}', [PromoCodeController::class, 'destroy']);
         });
+
+        // System health (cron-driven scheduler heartbeat)
+        Route::get('/system/scheduler', [SchedulerStatusController::class, 'show']);
+
+        // Staff roles (me = what the current staff member may reach)
+        Route::get('/me', [StaffController::class, 'me']);
+        Route::get('/staff', [StaffController::class, 'index']);
+
+        // Client / visitor activity (compte d'activité)
+        Route::prefix('activity')->group(function () {
+            Route::get('/', [ActivityController::class, 'index']);
+            Route::get('/users/{uuid}', [ActivityController::class, 'account']);
+        });
+
+        // Bi-weekly payout batches, LCP + VTC
+        Route::prefix('payout-batches')->group(function () {
+            Route::get('/', [PayoutBatchController::class, 'index']);
+            Route::post('/', [PayoutBatchController::class, 'generate']);
+            Route::get('/{uuid}', [PayoutBatchController::class, 'show']);
+            Route::post('/{uuid}/validate', [PayoutBatchController::class, 'validateBatch']);
+            Route::post('/{uuid}/pay', [PayoutBatchController::class, 'pay']);
+            Route::post('/{uuid}/cancel', [PayoutBatchController::class, 'cancel']);
+        });
+
+        // Document compliance, LCP + VTC (expiry warnings, blocking)
+        Route::prefix('compliance')->group(function () {
+            Route::get('/', [ComplianceController::class, 'index']);
+            Route::post('/run', [ComplianceController::class, 'run']);
+            Route::post('/block', [ComplianceController::class, 'block']);
+            Route::post('/unblock', [ComplianceController::class, 'unblock']);
+        });
     });
 });
+
+// VTC module (car + driver) — isolated route file, gated by LCP_VTC_ENABLED.
+require __DIR__.'/api_vtc.php';

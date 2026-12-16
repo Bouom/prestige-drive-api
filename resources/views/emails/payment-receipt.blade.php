@@ -8,7 +8,7 @@
 </div>
 
 <p>
-    Merci pour votre paiement. Voici votre reçu pour la transaction effectuée sur <strong>LCP VTC</strong>.
+    Merci pour votre paiement. Voici votre reçu pour la transaction effectuée sur <strong>Louer un Chauffeur Prestige</strong>.
 </p>
 
 <div class="info-box" style="border-left-color: #28a745;">
@@ -20,31 +20,19 @@
     </div>
 
     <div class="info-row">
-        <span class="info-label">Date et heure :</span>
+        <span class="info-label">Date :</span>
         <span class="info-value">{{ $payment->created_at->format('d/m/Y à H:i') }}</span>
     </div>
 
-    <div class="divider"></div>
-
-    @if($payment->payable_type === 'App\\Models\\Ride' && $payment->payable)
+    @if($payment->payable_type === 'App\Models\Ride')
     <div class="info-row">
-        <span class="info-label">Type :</span>
-        <span class="info-value">Paiement de course</span>
+        <span class="info-label">Course :</span>
+        <span class="info-value">#{{ $payment->payable->uuid }}</span>
     </div>
 
     <div class="info-row">
-        <span class="info-label">N° de course :</span>
-        <span class="info-value">{{ $payment->payable->uuid }}</span>
-    </div>
-
-    <div class="info-row">
-        <span class="info-label">Départ :</span>
-        <span class="info-value">{{ $payment->payable->pickup_address }}</span>
-    </div>
-
-    <div class="info-row">
-        <span class="info-label">Arrivée :</span>
-        <span class="info-value">{{ $payment->payable->dropoff_address }}</span>
+        <span class="info-label">Trajet :</span>
+        <span class="info-value">{{ $payment->payable->pickup_address }} → {{ $payment->payable->dropoff_address }}</span>
     </div>
 
     <div class="info-row">
@@ -54,7 +42,7 @@
     @else
     <div class="info-row">
         <span class="info-label">Type :</span>
-        <span class="info-value">Paiement LCP VTC</span>
+        <span class="info-value">Paiement Louer un Chauffeur Prestige</span>
     </div>
     @endif
 
@@ -62,7 +50,7 @@
 
     <div class="info-row">
         <span class="info-label">Montant :</span>
-        <span class="info-value"><strong style="font-size: 20px; color: #667eea;">{{ number_format($payment->amount, 2) }} €</strong></span>
+        <span class="info-value"><strong style="font-size: 20px; color: #DC2626;">{{ number_format($payment->amount, 2) }} €</strong></span>
     </div>
 
     @if($payment->payment_method)
@@ -121,7 +109,7 @@
 
 <p class="text-muted">
     <strong>Informations légales :</strong><br>
-    LCP VTC - Louer un Chauffeur Prestige<br>
+    Louer un Chauffeur Prestige<br>
     SIRET : [À compléter]<br>
     N° TVA : [À compléter]<br>
     Adresse : [À compléter]

@@ -21,10 +21,86 @@ class RidePolicy
      */
     public function view(User $user, Ride $ride): bool
     {
-        // User can view if they are the customer, driver, or admin
-        return $user->id === $ride->customer_id
-            || $user->id === $ride->driver?->user_id
-            || $user->isAdmin();
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        // Hidden from public/client/driver users?
+        if ($ride->is_hidden_from_users) {
+            return false;
+        }
+
+        // Customer who booked it
+        if ($user->id === $ride->customer_id) {
+            return true;
+        }
+
+        // Driver assigned to it
+        if ($user->id === $ride->driver?->user_id) {
+            return true;
+        }
+
+        // Active verified driver viewing available or pending rides in the pool
+        if ($user->isDriver() && in_array($ride->status, ['confirmed', 'pending']) && is_null($ride->driver_id)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine if a driver can claim an available ride.
+     */
+    public function claim(User $user, Ride $ride): bool
+    {
+        if (! $user->isDriver() || ! $user->is_active) {
+            return false;
+        }
+
+        $profile = $user->driverProfile;
+        if (! $profile || ! $profile->is_verified) {
+            return false;
+        }
+
+        return ! $ride->is_hidden_from_users;
+    }
+
+    /**
+     * Determine if a driver can decline an assigned ride before it happens.
+     */
+    public function decline(User $user, Ride $ride): bool
+    {
+        if (! $user->isDriver()) {
+            return false;
+        }
+
+        return $user->id === $ride->driver?->user_id
+            && $ride->status === 'assigned'
+            && $ride->scheduled_at > now();
+    }
+
+    /**
+     * Determine if the user can put a ride on hold (pending).
+     */
+    public function hold(User $user, Ride $ride): bool
+    {
+        return $user->isAdmin();
+    }
+
+    /**
+     * Determine if the user can activate a ride.
+     */
+    public function activate(User $user, Ride $ride): bool
+    {
+        return $user->isAdmin();
+    }
+
+    /**
+     * Determine if the user can hide/delete online a ride.
+     */
+    public function hide(User $user, Ride $ride): bool
+    {
+        return $user->isAdmin();
     }
 
     /**
@@ -111,6 +187,24 @@ class RidePolicy
     public function assignDriver(User $user, Ride $ride): bool
     {
         // Only admins can manually assign drivers
+        return $user->isAdmin();
+    }
+
+    /**
+     * Determine if the user can unassign a driver from the ride.
+     */
+    public function unassignDriver(User $user, Ride $ride): bool
+    {
+        // Only admins can unassign drivers
+        return $user->isAdmin();
+    }
+
+    /**
+     * Determine if the user can validate a ride.
+     */
+    public function validate(User $user, Ride $ride): bool
+    {
+        // Only admins can validate rides
         return $user->isAdmin();
     }
 

@@ -24,11 +24,19 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\ForceJsonResponse::class,
         ]);
 
+        // Client / visitor actions (logins, simulations, bookings) after success.
+        $middleware->api(append: [
+            \App\Http\Middleware\TrackActivity::class,
+        ]);
+
         // Register middleware aliases
         $middleware->alias([
             'throttle.api' => \App\Http\Middleware\ThrottleApiRequests::class,
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
             'verified' => \App\Http\Middleware\EnsureEmailIsVerified::class,
+            'vtc.enabled' => \App\Http\Middleware\EnsureVtcEnabled::class,
+            'vtc.onboarding' => \App\Http\Middleware\EnsureVtcOnboardingOpen::class,
+            'staff.area' => \App\Http\Middleware\EnsureStaffArea::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

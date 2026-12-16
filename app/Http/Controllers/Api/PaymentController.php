@@ -309,10 +309,25 @@ class PaymentController extends BaseController
     {
         $amountPaid = round((float) $ride->amount_paid + $amount, 2);
         $isFullyPaid = $amountPaid >= (float) $ride->final_price;
-        $ride->update([
+
+        $updates = [
             'amount_paid' => $amountPaid,
             'payment_status' => $isFullyPaid ? 'paid' : 'authorized',
-        ]);
+        ];
+
+        // If the ride was pending and has now received payment, confirm it and open to drivers pool
+        $wasPending = in_array($ride->status, ['pending', 'quote'], true);
+        if ($wasPending) {
+            $updates['status'] = 'confirmed';
+            $updates['date_confirmed_at'] = now();
+        }
+
+        $ride->update($updates);
+
+        if ($wasPending) {
+            $ride->recordStatusChange('confirmed', 'Paiement en ligne validé');
+            $this->notificationService->notifyActiveDriversRideAvailable($ride->fresh());
+        }
 
         $ride->loadMissing('customer');
         $this->notificationService->notifyAdmin(
@@ -341,5 +356,20 @@ class PaymentController extends BaseController
             ->paginate(15);
 
         return PaymentResource::collection($payments);
+    }
+
+    /**
+     * Get Stripe publishable configuration.
+     */
+    public function config(): JsonResponse
+    {
+        $sandbox = config('services.stripe.sandbox');
+        $publishableKey = $sandbox
+            ? config('services.stripe.test_key', config('services.stripe.key'))
+            : config('services.stripe.key');
+
+        return $this->sendResponse([
+            'publishable_key' => $publishableKey,
+        ], 'Stripe config');
     }
 }

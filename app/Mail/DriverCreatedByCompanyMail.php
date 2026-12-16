@@ -27,7 +27,7 @@ class DriverCreatedByCompanyMail extends QueuedMail implements ShouldBeEncrypted
 
     public function build()
     {
-        return $this->subject('Votre compte chauffeur LCP VTC')
+        return $this->subject('Votre compte chauffeur - Louer un Chauffeur Prestige')
             ->view('emails.driver-created-by-company')
             ->with([
                 'driver' => $this->driver,

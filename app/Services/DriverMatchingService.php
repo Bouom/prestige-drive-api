@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\DriverProfile;
 use App\Models\Ride;
+use App\Models\VtcRide;
 use Illuminate\Support\Collection;
 
 class DriverMatchingService
@@ -16,6 +17,7 @@ class DriverMatchingService
         // Using Haversine formula to calculate distance
         // This is a simplified version - in production, consider using PostGIS or similar
         $drivers = DriverProfile::where('is_verified', true)
+            ->operational()
             ->where('is_available', true)
             ->whereNotNull('current_latitude')
             ->whereNotNull('current_longitude')
@@ -176,7 +178,7 @@ class DriverMatchingService
     public function isDriverAvailable(DriverProfile $driver, Ride $ride): bool
     {
         // Check basic availability
-        if (! $driver->is_verified || ! $driver->is_available) {
+        if (! $driver->is_verified || ! $driver->is_available || $driver->isBlocked()) {
             return false;
         }
 
@@ -229,7 +231,7 @@ class DriverMatchingService
      * (padded by a margin on both sides) overlaps the given ride's window.
      * Returns the conflicting ride, or null if the driver is free.
      */
-    public function findOverlappingRide(DriverProfile $driver, Ride $ride, int $marginMinutes = 30): ?Ride
+    public function findOverlappingRide(DriverProfile $driver, Ride $ride, int $marginMinutes = 30): Ride|VtcRide|null
     {
         [$start, $end] = $this->rideTimeWindow($ride);
 
@@ -250,6 +252,30 @@ class DriverMatchingService
             }
         }
 
+        // The same driver may also be booked on the VTC service.
+        return $this->findOverlappingVtcRide($driver, $ride, $marginMinutes);
+    }
+
+    /**
+     * A VTC ride of this driver overlapping the LCP ride (same margin), so a
+     * driver working both services is never double-booked.
+     */
+    public function findOverlappingVtcRide(DriverProfile $driver, Ride $ride, int $marginMinutes = 30): ?VtcRide
+    {
+        [$start, $end] = $this->rideTimeWindow($ride);
+        $scheduling = app(VtcSchedulingService::class);
+
+        $vtcRides = VtcRide::where('driver_id', $driver->id)
+            ->whereIn('status', [...VtcRide::DRIVER_ASSIGNED_STATUSES, 'in_progress'])
+            ->get();
+
+        foreach ($vtcRides as $other) {
+            $window = $scheduling->window($other);
+            if ($start->lt($window['end']->copy()->addMinutes($marginMinutes)) && $end->gt($window['start']->copy()->subMinutes($marginMinutes))) {
+                return $other;
+            }
+        }
+
         return null;
     }
 
@@ -265,6 +291,7 @@ class DriverMatchingService
     public function eligibleDriversForRide(Ride $ride): Collection
     {
         return DriverProfile::where('is_verified', true)
+            ->operational()
             ->with(['user', 'company'])
             ->get()
             ->map(function (DriverProfile $driver) use ($ride) {

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\AdminEventMail;
 use App\Mail\CompanyRejectedMail;
 use App\Mail\CompanyVerifiedMail;
+use App\Mail\ComplianceNoticeMail;
 use App\Mail\DocumentExpiringMail;
 use App\Mail\DriverCreatedByCompanyMail;
 use App\Mail\DriverRejectedMail;
@@ -13,15 +14,19 @@ use App\Mail\PasswordResetMail;
 use App\Mail\PaymentReceiptMail;
 use App\Mail\RefundProcessedMail;
 use App\Mail\RideAssignedMail;
+use App\Mail\RideAvailableMail;
 use App\Mail\RideCancelledMail;
 use App\Mail\RideCompletedMail;
 use App\Mail\RideConfirmationMail;
 use App\Mail\RideDirectPaymentMail;
 use App\Mail\SimulationCreatedMail;
 use App\Mail\ViolationForwardedMail;
+use App\Mail\VtcNoticeMail;
+use App\Mail\VtcRideMail;
 use App\Mail\WelcomeMail;
 use App\Models\Company;
 use App\Models\Document;
+use App\Models\DriverProfile;
 use App\Models\Notification;
 use App\Models\Payment;
 use App\Models\Refund;
@@ -29,6 +34,7 @@ use App\Models\Ride;
 use App\Models\RideQuote;
 use App\Models\User;
 use App\Models\Violation;
+use App\Models\VtcRide;
 use App\Notifications\ReviewReceivedNotification;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -165,6 +171,55 @@ class NotificationService
             }
         } catch (\Exception $e) {
             Log::error('Failed to send driver assigned notification', [
+                'ride_id' => $ride->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Broadcast to all active, verified drivers that a confirmed ride is available to claim.
+     */
+    public function notifyActiveDriversRideAvailable(Ride $ride, ?string $customMessage = null, ?int $excludeDriverUserId = null): void
+    {
+        try {
+            $drivers = DriverProfile::where('is_verified', true)
+                ->whereHas('user', function ($q) use ($excludeDriverUserId) {
+                    $q->where('is_active', true);
+                    if ($excludeDriverUserId) {
+                        $q->where('id', '!=', $excludeDriverUserId);
+                    }
+                })
+                ->with('user')
+                ->get();
+
+            $dateStr = $ride->scheduled_at ? $ride->scheduled_at->format('d/m/Y à H:i') : 'Immédiatement';
+
+            foreach ($drivers as $driverProfile) {
+                $driverUser = $driverProfile->user;
+                if (! $driverUser || ! $driverUser->email) {
+                    continue;
+                }
+
+                // Send email
+                Mail::to($driverUser->email)->send(new RideAvailableMail($ride, $driverUser, $customMessage));
+
+                // Send in-app notification
+                $this->createNotification($driverUser, [
+                    'type' => 'ride_available',
+                    'title' => 'Course disponible',
+                    'message' => "Nouvelle course disponible : {$ride->pickup_address} → {$ride->dropoff_address} ({$dateStr})",
+                    'data' => [
+                        'ride_id' => $ride->id,
+                        'ride_uuid' => $ride->uuid,
+                        'scheduled_at' => $ride->scheduled_at?->toIso8601String(),
+                        'pickup_address' => $ride->pickup_address,
+                        'dropoff_address' => $ride->dropoff_address,
+                    ],
+                ]);
+            }
+        } catch (\Exception $e) {
+            Log::error('Failed to broadcast ride available notification to drivers', [
                 'ride_id' => $ride->id,
                 'error' => $e->getMessage(),
             ]);
@@ -493,6 +548,222 @@ class NotificationService
      *
      * @param  array<string, string>  $details  Ordered label => value pairs (event type, client, ride info, ...)
      */
+    // ------------------------------------------------------------------
+    // VTC module
+    // ------------------------------------------------------------------
+
+    /**
+     * Booking is firm (cash booked, or card paid): client confirmation + admin alert.
+     */
+    public function sendVtcBookingConfirmed(VtcRide $ride): void
+    {
+        $ride->loadMissing(['customer', 'category']);
+
+        $this->sendVtcMail($ride, 'booking_confirmed', 'client', [
+            'type' => 'vtc_booking_confirmed',
+            'title' => 'Réservation VTC prise en compte',
+            'message' => "Votre course {$ride->booking_reference} est prise en compte. Vous recevrez les coordonnées de votre chauffeur avant la prise en charge.",
+        ]);
+
+        $this->notifyAdmin('vtc_booking', 'Nouvelle réservation VTC', [
+            'Référence' => $ride->booking_reference,
+            'Client' => $ride->customer->full_name.' ('.$ride->customer->email.')',
+            'Type' => $ride->ride_type === 'immediate' ? 'Immédiate' : 'Plus tard',
+            'Catégorie' => $ride->category?->name,
+            'Départ' => $ride->pickup_address,
+            'Arrivée' => $ride->dropoff_address,
+            'Date' => $ride->scheduled_at->format('d/m/Y à H:i'),
+            'Prix TTC' => number_format((float) $ride->final_price, 2, ',', ' ').' €',
+            'Paiement' => $ride->payment_channel === 'cash' ? 'Espèces' : 'Carte',
+        ]);
+    }
+
+    /**
+     * Driver and client get each other's contact details (T-24 h, or at
+     * assignment when that is later).
+     */
+    public function sendVtcContactDetails(VtcRide $ride): void
+    {
+        $ride->loadMissing(['customer', 'driver.user']);
+
+        $this->sendVtcMail($ride, 'driver_details', 'client', [
+            'type' => 'vtc_driver_details',
+            'title' => 'Votre chauffeur VTC',
+            'message' => "Les coordonnées de votre chauffeur pour la course {$ride->booking_reference} sont disponibles.",
+        ]);
+
+        $this->sendVtcMail($ride, 'client_details', 'driver', [
+            'type' => 'vtc_client_details',
+            'title' => 'Coordonnées du client',
+            'message' => "Les coordonnées du client pour la course {$ride->booking_reference} sont disponibles.",
+        ]);
+    }
+
+    /**
+     * A driver took (or was given) the ride outside the details window:
+     * ride details to the driver, a short notice to the client. Contacts
+     * follow at T-24 h (sendVtcContactDetails).
+     */
+    public function sendVtcDriverAssigned(VtcRide $ride): void
+    {
+        $ride->loadMissing(['customer', 'driver.user']);
+
+        $this->sendVtcMail($ride, 'assignment', 'driver', [
+            'type' => 'vtc_ride_assigned',
+            'title' => 'Course VTC attribuée',
+            'message' => "La course {$ride->booking_reference} du {$ride->scheduled_at->format('d/m/Y à H:i')} vous est attribuée.",
+        ]);
+
+        if ($ride->customer) {
+            $this->createNotification($ride->customer, [
+                'type' => 'vtc_driver_found',
+                'title' => 'Chauffeur trouvé',
+                'message' => "Un chauffeur a été attribué à votre course {$ride->booking_reference}. Ses coordonnées vous seront envoyées 24 h avant la prise en charge.",
+                'data' => ['vtc_ride_uuid' => $ride->uuid],
+            ]);
+        }
+    }
+
+    /**
+     * In-app only notice about a VTC ride (driver en route, arrived, started…).
+     */
+    public function sendVtcInApp(User $user, string $title, string $message, VtcRide $ride): void
+    {
+        $this->createNotification($user, [
+            'type' => 'vtc_ride_update',
+            'title' => $title,
+            'message' => $message,
+            'data' => ['vtc_ride_uuid' => $ride->uuid],
+        ]);
+    }
+
+    /**
+     * T-12 h reminder to both parties.
+     */
+    public function sendVtcReminder(VtcRide $ride): void
+    {
+        $ride->loadMissing(['customer', 'driver.user']);
+
+        foreach (['client', 'driver'] as $recipient) {
+            $this->sendVtcMail($ride, 'reminder', $recipient, [
+                'type' => 'vtc_reminder',
+                'title' => 'Rappel de course VTC',
+                'message' => "Rappel : course {$ride->booking_reference} le {$ride->scheduled_at->format('d/m/Y à H:i')}.",
+            ]);
+        }
+    }
+
+    public function sendVtcCancelled(VtcRide $ride): void
+    {
+        $ride->loadMissing(['customer', 'driver.user']);
+
+        $this->sendVtcMail($ride, 'cancelled', 'client', [
+            'type' => 'vtc_cancelled',
+            'title' => 'Course VTC annulée',
+            'message' => "Votre course {$ride->booking_reference} a été annulée.",
+        ]);
+
+        // An assigned driver only needs the in-app notice.
+        if ($ride->driver?->user) {
+            $this->createNotification($ride->driver->user, [
+                'type' => 'vtc_cancelled',
+                'title' => 'Course VTC annulée',
+                'message' => "La course {$ride->booking_reference} du {$ride->scheduled_at->format('d/m/Y à H:i')} a été annulée.",
+                'data' => ['vtc_ride_uuid' => $ride->uuid],
+            ]);
+        }
+    }
+
+    /**
+     * Document compliance notice (expiry warning, automatic block / unblock).
+     */
+    public function sendComplianceNotice(User $user, string $title, string $message): void
+    {
+        try {
+            Mail::to($user->email)->send(new ComplianceNoticeMail($title, $message, $user->first_name));
+
+            $this->createNotification($user, [
+                'type' => 'document_compliance',
+                'title' => $title,
+                'message' => $message,
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to send compliance notice', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Mise à disposition quote (or refusal) to the requester — who may have
+     * no account, so it goes to the e-mail on the request.
+     */
+    public function sendVtcMadNotice(\App\Models\VtcMadRequest $request, string $title, string $message): void
+    {
+        try {
+            Mail::to($request->email)->send(new VtcNoticeMail(
+                $title,
+                $message,
+                $request->contact_name,
+                '/vtc/mise-a-disposition/'.$request->uuid,
+                'Voir ma demande',
+            ));
+
+            if ($request->user) {
+                $this->createNotification($request->user, [
+                    'type' => 'vtc_mad',
+                    'title' => $title,
+                    'message' => $message,
+                    'action_url' => '/vtc/mise-a-disposition/'.$request->uuid,
+                ]);
+            }
+        } catch (\Exception $e) {
+            Log::error('Failed to send MAD notice', ['mad_request_id' => $request->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Account notice to a VTC provider: email + in-app.
+     */
+    public function sendVtcProviderNotice(User $user, string $title, string $message): void
+    {
+        try {
+            Mail::to($user->email)->send(new VtcNoticeMail($title, $message, $user->first_name));
+
+            $this->createNotification($user, [
+                'type' => 'vtc_provider_notice',
+                'title' => $title,
+                'message' => $message,
+                'action_url' => '/mon-compte/vtc/prestataire',
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Failed to send VTC provider notice', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * @param  'client'|'driver'  $recipient
+     */
+    private function sendVtcMail(VtcRide $ride, string $kind, string $recipient, array $notification): void
+    {
+        $user = $recipient === 'driver' ? $ride->driver?->user : $ride->customer;
+        if (! $user) {
+            return;
+        }
+
+        try {
+            Mail::to($user->email)->send(new VtcRideMail($ride, $kind, $recipient));
+
+            $this->createNotification($user, array_merge($notification, [
+                'data' => ['vtc_ride_uuid' => $ride->uuid, 'booking_reference' => $ride->booking_reference],
+            ]));
+        } catch (\Exception $e) {
+            Log::error('Failed to send VTC ride notification', [
+                'vtc_ride_id' => $ride->id,
+                'kind' => $kind,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
     public function notifyAdmin(string $eventType, string $title, array $details = [], ?string $actionUrl = null): void
     {
         try {

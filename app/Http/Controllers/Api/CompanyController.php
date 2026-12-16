@@ -11,6 +11,7 @@ use App\Models\Company;
 use App\Models\DriverProfile;
 use App\Models\User;
 use App\Models\UserType;
+use App\Services\DocumentComplianceService;
 use App\Services\FileStorageService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
@@ -164,6 +165,9 @@ class CompanyController extends BaseController
             ]
         );
 
+        // A valid document lifts an automatic expiry block straight away.
+        app(DocumentComplianceService::class)->evaluate($company->fresh());
+
         return $this->sendResponse(
             [
                 'document' => $document,
@@ -188,7 +192,7 @@ class CompanyController extends BaseController
 
         if (! $company->is_verified) {
             return $this->sendError(
-                "Votre société doit être approuvée par un administrateur avant de pouvoir ajouter des chauffeurs.",
+                'Votre société doit être approuvée par un administrateur avant de pouvoir ajouter des chauffeurs.',
                 [],
                 403
             );
@@ -231,9 +235,9 @@ class CompanyController extends BaseController
                 'license_expires_at' => $request->license_expires_at,
                 'professional_card_number' => $request->professional_card_number,
                 'years_experience' => $request->years_experience,
-                'iban' => $request->iban,
-                'bic' => $request->bic,
-                'bank_account_holder' => $request->bank_account_holder,
+                'iban' => $request->iban ?: $company->iban,
+                'bic' => $request->bic ?: $company->bic,
+                'bank_account_holder' => $request->bank_account_holder ?: ($company->bank_account_holder ?: $company->legal_name),
                 'employment_type' => 'company_employed',
                 'max_passengers' => $request->max_passengers,
                 'bio' => $request->bio,

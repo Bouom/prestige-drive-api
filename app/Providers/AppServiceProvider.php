@@ -29,6 +29,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(\App\Services\NotificationService::class);
         $this->app->singleton(\App\Services\DriverLedgerService::class);
         $this->app->singleton(\App\Services\StripeCustomerService::class);
+        $this->app->singleton(\App\Services\VtcPricingService::class);
+        $this->app->singleton(\App\Services\VtcBookingService::class);
     }
 
     /**

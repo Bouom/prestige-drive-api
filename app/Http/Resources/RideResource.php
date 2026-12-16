@@ -14,17 +14,24 @@ class RideResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $isAssignedDriver = $this->isDriverViewer($request);
+        $isAdmin = $this->isAdminViewer($request);
+        $isCustomer = $request->user()?->id === $this->customer_id;
+        $isFullAccess = $isAdmin || $isCustomer || $isAssignedDriver;
+
         return [
             'id' => $this->uuid,
             'booking_reference' => $this->booking_reference,
+            'is_hidden_from_users' => (bool) $this->is_hidden_from_users,
+            'can_claim' => $this->status === 'confirmed' && is_null($this->driver_id) && ! $this->is_hidden_from_users,
 
-            // Customer
-            'customer' => [
+            // Customer (masked for drivers before claiming or being attributed)
+            'customer' => $isFullAccess && $this->customer ? [
                 'id' => $this->customer->uuid,
                 'name' => $this->customer->full_name,
                 'phone' => $this->customer->phone,
                 'avatar' => $this->customer->avatar_url,
-            ],
+            ] : null,
 
             // Driver (if assigned)
             'driver' => $this->when($this->driver, function () {
@@ -52,17 +59,15 @@ class RideResource extends JsonResource
                 ] : null),
             ],
 
-            // Vehicle (if assigned)
-            'vehicle' => $this->when($this->vehicle, function () {
-                return [
-                    'id' => $this->vehicle->uuid,
-                    'brand' => $this->vehicle->vehicleModel->vehicleBrand->name,
-                    'model' => $this->vehicle->vehicleModel->name,
-                    'license_plate' => $this->vehicle->license_plate,
-                    'color' => $this->vehicle->color,
-                    'year' => $this->vehicle->year,
-                ];
-            }),
+            // Vehicle (masked for drivers before claiming or being attributed)
+            'vehicle' => $isFullAccess && $this->vehicle ? [
+                'id' => $this->vehicle->uuid,
+                'brand' => $this->vehicle->vehicleModel->vehicleBrand->name,
+                'model' => $this->vehicle->vehicleModel->name,
+                'license_plate' => $this->vehicle->license_plate,
+                'color' => $this->vehicle->color,
+                'year' => $this->vehicle->year,
+            ] : null,
 
             // Trip Details
             'trip' => [
@@ -113,12 +118,8 @@ class RideResource extends JsonResource
                 'return_scheduled_at' => $this->return_scheduled_at?->toIso8601String(),
             ],
 
-            // Pricing
-            //
-            // The return fee and LCP's commission are internal: the client
-            // and the driver only ever see the total. The driver does see
-            // his own earnings.
-            'pricing' => [
+            // Pricing (masked for drivers before claiming or being attributed)
+            'pricing' => $isFullAccess ? [
                 'base_price' => (float) $this->base_price,
                 'return_fee' => $this->when($this->isAdminViewer($request), (float) $this->return_fee),
                 'surcharge' => (float) $this->surcharge,
@@ -143,6 +144,21 @@ class RideResource extends JsonResource
                     $this->driver_collected_amount,
                     (float) $this->driver_collected_amount
                 ),
+            ] : [
+                'payment_type' => $this->payment_type,
+                'payment_channel' => $this->payment_channel,
+                'base_price' => 0.0,
+                'total_price' => 0.0,
+                'final_price' => 0.0,
+                'amount_paid' => 0.0,
+                'amount_due' => 0.0,
+                'surcharge' => 0.0,
+                'taxes' => 0.0,
+                'discount_amount' => 0.0,
+                'discount_code' => null,
+                'driver_earnings' => null,
+                'driver_paid_at' => null,
+                'driver_collected_at' => null,
             ],
 
             // Status
@@ -152,8 +168,8 @@ class RideResource extends JsonResource
             // Notes
             'notes' => $this->when($request->user(), [
                 'customer_notes' => $this->customer_notes,
-                'driver_notes' => $this->when($this->driver_notes && $request->user()->isDriver(), $this->driver_notes),
-                'admin_notes' => $this->when($this->admin_notes && $request->user()->isAdmin(), $this->admin_notes),
+                'driver_notes' => $this->when($this->driver_notes && $request->user()?->isDriver(), $this->driver_notes),
+                'admin_notes' => $this->when($this->admin_notes && $request->user()?->isAdmin(), $this->admin_notes),
                 'cancellation_reason' => $this->cancellation_reason,
             ]),
 

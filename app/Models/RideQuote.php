@@ -14,6 +14,7 @@ class RideQuote extends Model
 
     protected $fillable = [
         'user_id',
+        'created_by_admin_id',
         'pickup_address',
         'pickup_latitude',
         'pickup_longitude',
@@ -31,8 +32,12 @@ class RideQuote extends Model
         'estimated_distance_km',
         'estimated_duration_min',
         'estimated_price',
+        'rate_per_km',
+        'return_fee',
         'discount_code',
         'discount_amount',
+        'discount_authorized_by',
+        'pricing_breakdown',
         'customer_type',
         'converted_to_ride_id',
         'session_id',
@@ -52,7 +57,10 @@ class RideQuote extends Model
         'return_scheduled_at' => 'datetime',
         'estimated_distance_km' => 'decimal:2',
         'estimated_price' => 'decimal:2',
+        'rate_per_km' => 'decimal:2',
+        'return_fee' => 'decimal:2',
         'discount_amount' => 'decimal:2',
+        'pricing_breakdown' => 'array',
         'expires_at' => 'datetime',
     ];
 
@@ -62,6 +70,14 @@ class RideQuote extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Get the admin who created this quote (if created by admin).
+     */
+    public function createdByAdmin(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by_admin_id');
     }
 
     /**
@@ -112,5 +128,18 @@ class RideQuote extends Model
     public function scopeForGuest($query, string $guestToken)
     {
         return $query->where('guest_token', $guestToken);
+    }
+
+    /**
+     * Format duration in minutes into French hours and minutes.
+     */
+    public static function formatDuration(?int $minutes): string
+    {
+        return Ride::formatDuration($minutes);
+    }
+
+    public function getFormattedDurationAttribute(): string
+    {
+        return self::formatDuration($this->estimated_duration_min);
     }
 }

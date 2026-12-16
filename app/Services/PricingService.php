@@ -23,11 +23,15 @@ class PricingService
         array $options = [],
         ?User $user = null
     ): array {
-        // Get active per-km rate from prix table (falls back to config)
-        $baseRatePerKm = Prix::getActiveRate();
+        // Get active per-km rate from prix table (or custom override if specified)
+        $baseRatePerKm = isset($options['custom_rate_per_km']) && $options['custom_rate_per_km'] !== null
+            ? (float) $options['custom_rate_per_km']
+            : Prix::getActiveRate();
 
-        // Get active return fee from retour_chauffeur table (falls back to config)
-        $returnFeeBase = RetourChauffeur::getActiveFee();
+        // Get active return fee from retour_chauffeur table (or custom override if specified)
+        $returnFeeBase = isset($options['custom_return_fee']) && $options['custom_return_fee'] !== null
+            ? (float) $options['custom_return_fee']
+            : RetourChauffeur::getActiveFee();
 
         // Get active pricing rule for additional parameters (commission, minimum fare, etc.)
         $pricingRule = PricingRule::where('is_active', true)
@@ -48,7 +52,31 @@ class PricingService
         // Calculate base price
         $basePrice = $distanceKm * $baseRatePerKm;
 
-        // Apply distance tier surcharges
+        // Return fee: included for all trips (for round trips, included before round-trip discount)
+        $returnFee = $returnFeeBase;
+
+        // Base with return fee
+        $baseWithReturn = $basePrice + $returnFee;
+
+        // Round-trip discount (20% on distance * 2 * rate + return fee)
+        $roundTripDiscount = 0.00;
+        $discounts = [];
+        if ($isRoundTrip) {
+            $roundTripDiscount = round($baseWithReturn * 0.20, 2);
+            $discounts[] = [
+                'source' => 'round_trip_discount',
+                'code' => null,
+                'type' => 'percentage',
+                'value' => 20.00,
+                'target_type' => null,
+                'amount' => $roundTripDiscount,
+                'description' => 'Remise aller-retour (20%)',
+            ];
+        }
+
+        $baseAfterRoundTrip = max(0, $baseWithReturn - $roundTripDiscount);
+
+        // Apply distance tier surcharges and options
         $surcharges = [];
         $totalSurcharges = 0.00;
 
@@ -63,13 +91,6 @@ class PricingService
             $totalSurcharges += $longDistanceSurcharge;
         }
 
-        // Return fee: applied to one-way trips only (driver must return home)
-        // For round trips the driver returns with the passenger, so no return fee
-        $returnFee = 0.00;
-        if (! $isRoundTrip) {
-            $returnFee = $returnFeeBase;
-        }
-
         // Additional surcharge for very long round trips (>= 1400km)
         if ($isRoundTrip && $distanceKm >= 1400) {
             $roundTripSurcharge = $basePrice * 0.50;
@@ -81,20 +102,32 @@ class PricingService
             $totalSurcharges += $roundTripSurcharge;
         }
 
-        // Subtotal before discounts
-        $subtotal = $basePrice + $totalSurcharges + $returnFee;
+        // Gross subtotal before discounts
+        $grossSubtotal = $baseWithReturn + $totalSurcharges;
 
-        // Apply minimum fare
-        if ($subtotal < $minimumFare) {
-            $subtotal = $minimumFare;
-        }
+        // Subtotal after round-trip discount + surcharges
+        $subtotal = $baseAfterRoundTrip + $totalSurcharges;
 
-        // Apply discounts.
+        // Apply additional discounts.
         //
-        // Three sources can apply: a promo code, the client's own standing
-        // percentage, and a global percentage for all clients. They are NOT
-        // cumulative — the single best one for the client wins.
+        // Sources: direct manual remise, promo code, client standing percentage, global percentage.
         $candidates = [];
+
+        // 0. Direct manual remise (e.g. from admin simulation)
+        if (isset($options['custom_discount_amount']) && (float) $options['custom_discount_amount'] > 0) {
+            $discountVal = min((float) $options['custom_discount_amount'], $subtotal);
+            $authorizedBy = $options['discount_authorized_by'] ?? null;
+            $candidates[] = [
+                'source' => 'custom_discount',
+                'code' => null,
+                'type' => 'fixed',
+                'value' => (float) $options['custom_discount_amount'],
+                'target_type' => null,
+                'amount' => round($discountVal, 2),
+                'description' => 'Remise commerciale'.($authorizedBy ? " (Autorisée par : {$authorizedBy})" : ''),
+                'authorized_by' => $authorizedBy,
+            ];
+        }
 
         // 1. Promo code, when one was entered and applies to this client.
         if (! empty($options['discount_code'])) {
@@ -147,16 +180,25 @@ class PricingService
         }
 
         $best = collect($candidates)->sortByDesc('amount')->first();
+        if ($best) {
+            $discounts[] = $best;
+        }
 
-        $discounts = $best ? [$best] : [];
-        $totalDiscounts = $best ? round((float) $best['amount'], 2) : 0.00;
+        $totalDiscounts = round(collect($discounts)->sum('amount'), 2);
+        $additionalDiscountAmount = $best ? (float) $best['amount'] : 0.00;
+        $subtotalAfterDiscounts = max(0, $subtotal - $additionalDiscountAmount);
+
+        // Apply minimum fare
+        if ($subtotalAfterDiscounts < $minimumFare) {
+            $subtotalAfterDiscounts = $minimumFare;
+        }
 
         // Calculate VAT (20% in France)
         $taxRate = 20.00;
-        $taxAmount = $subtotal * ($taxRate / 100);
+        $taxAmount = $subtotalAfterDiscounts * ($taxRate / 100);
 
         // What the client actually pays
-        $finalTotal = $subtotal - $totalDiscounts + $taxAmount;
+        $finalTotal = $subtotalAfterDiscounts + $taxAmount;
 
         // LCP's commission is a share of the price the client pays — one
         // third of it — not of the pre-VAT subtotal. The driver keeps the
@@ -172,9 +214,12 @@ class PricingService
             'surcharges' => $surcharges,
             'total_surcharges' => round($totalSurcharges, 2),
             'return_fee' => round($returnFee, 2),
-            'subtotal' => round($subtotal, 2),
+            'round_trip_discount' => round($roundTripDiscount, 2),
+            'subtotal' => round($grossSubtotal, 2),
+            'subtotal_after_discounts' => round($subtotalAfterDiscounts, 2),
             'discounts' => $discounts,
             'total_discounts' => round($totalDiscounts, 2),
+            'discount_authorized_by' => $options['discount_authorized_by'] ?? null,
             'platform_fee_rate' => $platformCommissionRate,
             'platform_fee_amount' => round($platformFeeAmount, 2),
             'tax_rate' => $taxRate,

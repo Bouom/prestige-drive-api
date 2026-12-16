@@ -8,6 +8,7 @@ use App\Http\Resources\DriverLedgerEntryResource;
 use App\Http\Resources\DriverProfileResource;
 use App\Models\DriverProfile;
 use App\Services\DriverLedgerService;
+use App\Services\DocumentComplianceService;
 use App\Services\FileStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -132,6 +133,9 @@ class DriverProfileController extends BaseController
                 'document_number' => $request->input('document_number'),
             ]
         );
+
+        // A valid document lifts an automatic expiry block straight away.
+        app(DocumentComplianceService::class)->evaluate($driver->fresh());
 
         return $this->sendResponse(
             [

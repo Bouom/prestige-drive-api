@@ -188,6 +188,13 @@ class ViolationController extends BaseController
             'forwarded_at' => now(),
         ]);
 
+        \App\Services\AuditLogger::log(
+            'violation.verified_forwarded',
+            "Validation et transmission du PV #{$violation->id} ({$violation->fine_amount} €) au chauffeur ".($violation->driver?->user->full_name ?? 'Inconnu')." — Responsabilité : {$request->responsible_party}",
+            $violation,
+            tags: ['pv', 'contravention', 'chauffeur']
+        );
+
         $this->notificationService->sendViolationForwardedNotification($violation->fresh(['ride', 'driver.user']));
 
         return $this->sendResponse(
@@ -224,6 +231,13 @@ class ViolationController extends BaseController
             'verified_at' => now(),
             'verified_by' => $request->user()->id,
         ]);
+
+        \App\Services\AuditLogger::log(
+            'violation.rejected',
+            "Rejet du PV #{$violation->id} ({$violation->fine_amount} €). Motif : {$request->reason}",
+            $violation,
+            tags: ['pv', 'contravention', 'rejet']
+        );
 
         return $this->sendResponse(
             new ViolationResource($violation->fresh(['ride', 'driver.user'])),

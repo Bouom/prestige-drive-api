@@ -23,8 +23,8 @@ class AdminUserSeeder extends Seeder
         $this->command->info("Attached {$allPermissions->count()} permissions to admin role.");
 
         // ── 2. Create (or update) the default admin account ──────────────────
-        $email = env('ADMIN_EMAIL', 'admin@louerunchauffeurprestige.fr');
-        $password = env('ADMIN_PASSWORD', 'Admin@LCP2024!');
+        $email = env('ADMIN_EMAIL', 'lepere.tchimwa@gmail.com');
+        $password = env('ADMIN_PASSWORD', 'Admin@LCP2026!');
 
         $admin = User::updateOrCreate(
             ['email' => $email],

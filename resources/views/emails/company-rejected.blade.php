@@ -9,7 +9,7 @@
 
 <p>
     Après examen de votre dossier, nous ne sommes malheureusement pas en mesure de valider
-    le compte société <strong>{{ $company->legal_name }}</strong> sur <strong>LCP VTC</strong> pour le moment.
+    le compte société <strong>{{ $company->legal_name }}</strong> sur <strong>Louer un Chauffeur Prestige</strong> pour le moment.
 </p>
 
 <div class="info-box" style="border-left-color: #dc3545;">

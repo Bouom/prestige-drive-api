@@ -6,6 +6,7 @@ use App\Models\DriverLedgerEntry;
 use App\Models\DriverProfile;
 use App\Models\Ride;
 use App\Models\User;
+use App\Models\VtcRide;
 
 /**
  * Keeps the running account between LCP and each driver.
@@ -116,9 +117,10 @@ class DriverLedgerService
      *
      * @return array{balance: float, owed_to_driver: float, owed_to_platform: float, collected_direct: float}
      */
-    public function summaryFor(DriverProfile $driver): array
+    public function summaryFor(DriverProfile $driver, ?string $serviceLine = null): array
     {
-        $entries = $driver->ledgerEntries()->confirmed();
+        $entries = $driver->ledgerEntries()->confirmed()
+            ->when($serviceLine, fn ($q) => $q->where('service_line', $serviceLine));
 
         $owedToDriver = round((float) (clone $entries)->owedToDriver()->sum('amount'), 2);
         $owedToPlatform = round(abs((float) (clone $entries)->owedToPlatform()->sum('amount')), 2);
@@ -132,6 +134,31 @@ class DriverLedgerService
             'owed_to_platform' => $owedToPlatform,
             'collected_direct' => $collectedDirect,
         ];
+    }
+
+    /**
+     * VTC ride entry, on the same account (decision Q9), tagged
+     * service_line = vtc. Idempotent per (vtc_ride_id, type), like LCP rides.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public function recordForVtcRide(VtcRide $ride, string $type, float $amount, array $attributes = []): ?DriverLedgerEntry
+    {
+        if (! $ride->driver_id || $amount <= 0) {
+            return null;
+        }
+
+        return DriverLedgerEntry::firstOrCreate(
+            ['vtc_ride_id' => $ride->id, 'type' => $type],
+            array_merge([
+                'driver_profile_id' => $ride->driver_id,
+                'service_line' => 'vtc',
+                'amount' => $this->signed($type, $amount),
+                'currency' => 'EUR',
+                'status' => 'confirmed',
+                'occurred_at' => now(),
+            ], $attributes)
+        );
     }
 
     /**

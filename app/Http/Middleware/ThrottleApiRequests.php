@@ -19,7 +19,6 @@ class ThrottleApiRequests
     /**
      * Create a new middleware instance.
      *
-     * @param  \Illuminate\Cache\RateLimiter  $limiter
      * @return void
      */
     public function __construct(RateLimiter $limiter)
@@ -53,9 +52,6 @@ class ThrottleApiRequests
 
     /**
      * Resolve the request signature.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @return string
      */
     protected function resolveRequestSignature(Request $request): string
     {
@@ -68,10 +64,6 @@ class ThrottleApiRequests
 
     /**
      * Create a 'too many attempts' response.
-     *
-     * @param  string  $key
-     * @param  int  $maxAttempts
-     * @return \Symfony\Component\HttpFoundation\Response
      */
     protected function buildTooManyAttemptsResponse(string $key, int $maxAttempts): Response
     {
@@ -79,7 +71,7 @@ class ThrottleApiRequests
 
         return response()->json([
             'success' => false,
-            'message' => 'Too many requests. Please try again in ' . $retryAfter . ' seconds.',
+            'message' => 'Too many requests. Please try again in '.$retryAfter.' seconds.',
             'retry_after' => $retryAfter,
         ], 429)->withHeaders([
             'Retry-After' => $retryAfter,
@@ -90,11 +82,6 @@ class ThrottleApiRequests
 
     /**
      * Add rate limit headers to the response.
-     *
-     * @param  \Symfony\Component\HttpFoundation\Response  $response
-     * @param  int  $maxAttempts
-     * @param  int  $remainingAttempts
-     * @return \Symfony\Component\HttpFoundation\Response
      */
     protected function addHeaders(Response $response, int $maxAttempts, int $remainingAttempts): Response
     {
@@ -108,10 +95,6 @@ class ThrottleApiRequests
 
     /**
      * Calculate the remaining attempts.
-     *
-     * @param  string  $key
-     * @param  int  $maxAttempts
-     * @return int
      */
     protected function calculateRemainingAttempts(string $key, int $maxAttempts): int
     {

@@ -75,6 +75,7 @@ class Ride extends Model
         'pickup_photo_url',
         'dropoff_photo_url',
         'metadata',
+        'is_hidden_from_users',
     ];
 
     protected $casts = [
@@ -111,6 +112,7 @@ class Ride extends Model
         'requires_date_confirmation' => 'boolean',
         'date_confirmed_at' => 'datetime',
         'metadata' => 'array',
+        'is_hidden_from_users' => 'boolean',
     ];
 
     protected static function boot()
@@ -250,5 +252,62 @@ class Ride extends Model
     public function scopeCompleted($query)
     {
         return $query->where('status', 'completed');
+    }
+
+    /**
+     * Format duration in minutes into French hours and minutes.
+     * Under 60 min: "X min"
+     * 60 min and above: "X h Y min" or "X h" (e.g. "1 h 30 min", "2 h")
+     */
+    public static function formatDuration(?int $minutes): string
+    {
+        if ($minutes === null || $minutes <= 0) {
+            return '—';
+        }
+        if ($minutes < 60) {
+            return "{$minutes} min";
+        }
+        $hours = intdiv($minutes, 60);
+        $mins = $minutes % 60;
+        if ($mins === 0) {
+            return "{$hours} h";
+        }
+
+        return "{$hours} h {$mins} min";
+    }
+
+    public function getFormattedEstimatedDurationAttribute(): string
+    {
+        return self::formatDuration($this->estimated_duration_min);
+    }
+
+    public function getFormattedActualDurationAttribute(): string
+    {
+        return self::formatDuration($this->actual_duration_min ?? $this->estimated_duration_min);
+    }
+
+    /**
+     * Record a status change in ride_status_history.
+     */
+    public function recordStatusChange(string $toStatus, ?string $reason = null, ?User $user = null): RideStatusHistory
+    {
+        $user ??= auth()->user();
+
+        $actorType = match (true) {
+            $user?->isAdmin() => 'admin',
+            $user?->isDriver() => 'driver',
+            $user !== null => 'customer',
+            default => 'system',
+        };
+
+        return $this->statusHistory()->create([
+            'from_status' => $this->status,
+            'to_status' => $toStatus,
+            'changed_by' => $user?->id,
+            'changed_by_type' => $actorType,
+            'reason' => $reason,
+            'ip_address' => request()?->ip(),
+            'user_agent' => request()?->userAgent(),
+        ]);
     }
 }

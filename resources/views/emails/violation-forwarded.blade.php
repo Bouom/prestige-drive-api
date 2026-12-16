@@ -13,7 +13,7 @@
     </p>
 
     <div class="info-box">
-        <h3 style="margin-top: 0; color: #667eea;">📄 Détails du PV</h3>
+        <h3 style="margin-top: 0; color: #DC2626;">📄 Détails du PV</h3>
 
         @if($violation->ticket_number)
         <div class="info-row">

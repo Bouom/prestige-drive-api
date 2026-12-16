@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Admin;
 use App\Http\Controllers\Api\BaseController;
 use App\Http\Resources\CompanyResource;
 use App\Models\Company;
+use App\Services\DocumentComplianceService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,6 +76,16 @@ class CompanyVerificationController extends BaseController
     public function approve(Request $request, string $uuid): JsonResponse
     {
         $company = Company::where('uuid', $uuid)->firstOrFail();
+
+        // Expired or missing required documents (enforce mode only, vtc_spec.md §5.5).
+        $documentBlockers = app(DocumentComplianceService::class)->lcpApprovalBlockers($company);
+        if ($documentBlockers) {
+            return $this->sendError(
+                'Documents non conformes : '.implode(', ', $documentBlockers).'. La société ne peut pas être approuvée.',
+                ['documents' => $documentBlockers],
+                422
+            );
+        }
 
         $company->update([
             'is_verified' => true,

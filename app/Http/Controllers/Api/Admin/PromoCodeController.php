@@ -51,6 +51,7 @@ class PromoCodeController extends BaseController
             'discounts.*.discount_type' => ['required', 'in:percentage,fixed'],
             'discounts.*.discount_value' => ['required', 'numeric', 'min:0'],
             'target_type' => ['required', 'in:company,individual,all,corporate'],
+            'service_scope' => ['sometimes', 'in:lcp,vtc,all'],
             'start_date' => ['nullable', 'date'],
             'end_date' => ['nullable', 'date', 'after:start_date'],
             'usage_limit' => ['nullable', 'integer', 'min:1'],
@@ -75,6 +76,7 @@ class PromoCodeController extends BaseController
             'discount_type' => $discountType,
             'discount_value' => $discountValue,
             'target_type' => $request->target_type === 'corporate' ? 'company' : $request->target_type,
+            'service_scope' => $request->input('service_scope', 'lcp'),
             'user_id' => $request->filled('user_uuid')
                 ? User::where('uuid', $request->user_uuid)->value('id')
                 : null,
@@ -113,6 +115,7 @@ class PromoCodeController extends BaseController
             'discount_type' => ['sometimes', 'in:percentage,fixed'],
             'discount_value' => ['sometimes', 'numeric', 'min:0'],
             'target_type' => ['sometimes', 'in:company,individual,all'],
+            'service_scope' => ['sometimes', 'in:lcp,vtc,all'],
             'starts_at' => ['nullable', 'date'],
             'max_uses' => ['nullable', 'integer', 'min:1'],
             'expires_at' => ['nullable', 'date'],
@@ -133,6 +136,7 @@ class PromoCodeController extends BaseController
             'discount_type',
             'discount_value',
             'target_type',
+            'service_scope',
             'starts_at',
             'max_uses',
             'expires_at',

@@ -9,7 +9,7 @@
 
 <p>
     La société <strong>{{ $company->legal_name }}</strong> vient de créer un compte chauffeur pour vous
-    sur <strong>LCP VTC</strong>. Vous pouvez dès maintenant vous connecter avec les identifiants ci-dessous.
+    sur <strong>Louer un Chauffeur Prestige</strong>. Vous pouvez dès maintenant vous connecter avec les identifiants ci-dessous.
 </p>
 
 <div class="info-box">

@@ -94,6 +94,10 @@ class DriverProfileResource extends JsonResource
             // Status
             'status' => $this->is_verified ? 'verified' : 'pending',
             'is_verified' => $this->is_verified,
+            // Expired document or admin decision (null = not blocked).
+            'blocked_at' => $this->blocked_at?->toIso8601String(),
+            'block_reason' => $this->block_reason,
+            'block_source' => $this->block_source,
             'is_background_checked' => false,
             'verification_notes' => $this->when(
                 $request->user() && $request->user()->isAdmin(),

@@ -76,11 +76,10 @@ return [
         'id' => env('PASSPORT_PASSWORD_CLIENT_ID'),
         'secret' => env('PASSPORT_PASSWORD_CLIENT_SECRET'),
     ],
-    
+
     'social_client' => [
         'id' => env('PASSPORT_SOCIAL_CLIENT_ID'),
         'secret' => env('PASSPORT_SOCIAL_CLIENT_SECRET'),
     ],
-
 
 ];

@@ -16,6 +16,7 @@ class PromoCode extends Model
         'discount_type',
         'discount_value',
         'target_type',
+        'service_scope',
         'user_id',
         'starts_at',
         'max_uses',
@@ -56,9 +57,19 @@ class PromoCode extends Model
             && ($this->max_uses === null || $this->used_count < $this->max_uses);
     }
 
-    public function isApplicableTo(?User $user = null, ?string $customerType = null): bool
+    /**
+     * @param  string  $service  'lcp' (driver-only module, the default for every
+     *                           existing caller) or 'vtc'
+     */
+    public function isApplicableTo(?User $user = null, ?string $customerType = null, string $service = 'lcp'): bool
     {
         if (! $this->isValid()) {
+            return false;
+        }
+
+        // Codes created before the VTC module have no scope and stay LCP-only.
+        $scope = $this->service_scope ?? 'lcp';
+        if ($scope !== 'all' && $scope !== $service) {
             return false;
         }
 

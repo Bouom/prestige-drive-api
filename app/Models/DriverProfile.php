@@ -50,6 +50,9 @@ class DriverProfile extends Model
         'bio',
         'languages',
         'metadata',
+        'blocked_at',
+        'block_reason',
+        'block_source',
     ];
 
     protected $casts = [
@@ -70,6 +73,7 @@ class DriverProfile extends Model
         'verified_at' => 'datetime',
         'languages' => 'array',
         'metadata' => 'array',
+        'blocked_at' => 'datetime',
     ];
 
     /**
@@ -210,5 +214,32 @@ class DriverProfile extends Model
         return $query->selectRaw('*, (6371 * ACOS(COS(RADIANS(?)) * COS(RADIANS(current_latitude)) * COS(RADIANS(current_longitude) - RADIANS(?)) + SIN(RADIANS(?)) * SIN(RADIANS(current_latitude)))) AS distance', [$latitude, $longitude, $latitude])
             ->having('distance', '<=', $radiusKm)
             ->orderBy('distance');
+    }
+
+    /**
+     * Blocked for an expired document or by an admin — himself, or the
+     * société employing him (a blocked company's documents stop its drivers).
+     */
+    public function isBlocked(): bool
+    {
+        if ($this->blocked_at !== null) {
+            return true;
+        }
+
+        return $this->employment_type === 'company_employed'
+            && $this->company_id
+            && $this->company?->blocked_at !== null;
+    }
+
+    /**
+     * Drivers who may be offered or assigned rides: not blocked themselves,
+     * and not employed by a blocked société.
+     */
+    public function scopeOperational($query)
+    {
+        return $query->whereNull('driver_profiles.blocked_at')
+            ->where(fn ($q) => $q->where('employment_type', '!=', 'company_employed')
+                ->orWhereNull('driver_profiles.company_id')
+                ->orWhereHas('company', fn ($c) => $c->whereNull('blocked_at')));
     }
 }

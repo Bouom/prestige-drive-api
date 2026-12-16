@@ -48,7 +48,8 @@ class RegisterRequest extends FormRequest
             'language' => ['sometimes', 'string', 'size:2'],
             'timezone' => ['sometimes', 'string', 'timezone'],
             'address' => ['sometimes', 'nullable', 'string', 'max:500'],
-            'postal_code' => ['sometimes', 'nullable', 'string', 'max:20'],
+            // Mandatory for every account (client, chauffeur, société) — owner decision.
+            'postal_code' => ['required', 'string', 'max:20'],
             'city' => ['sometimes', 'nullable', 'string', 'max:100'],
             'guest_token' => ['sometimes', 'nullable', 'string', 'max:36'],
 
@@ -118,6 +119,7 @@ class RegisterRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'postal_code.required' => 'Le code postal est obligatoire.',
             'name.required' => 'Le nom est obligatoire.',
             'name.max' => 'Le nom ne peut pas dépasser :max caractères.',
             'email.required' => 'L\'adresse email est obligatoire.',

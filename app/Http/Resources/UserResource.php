@@ -16,6 +16,8 @@ class UserResource extends JsonResource
     {
         return [
             'id' => $this->uuid,
+            'uuid' => $this->uuid,
+            'numeric_id' => $this->id,
             'first_name' => $this->first_name,
             'last_name' => $this->last_name,
             'full_name' => $this->full_name,
@@ -69,7 +71,7 @@ class UserResource extends JsonResource
             'updated_at' => $this->updated_at?->toIso8601String(),
 
             // Metadata
-            'metadata' => $this->when($this->metadata, $this->metadata),
+            'metadata' => $this->metadata ?? [],
         ];
     }
 }

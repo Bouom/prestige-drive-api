@@ -183,6 +183,13 @@ class DriverLedgerController extends BaseController
             ]
         );
 
+        \App\Services\AuditLogger::log(
+            'payment.driver_ledger_entry',
+            "Enregistrement d'un mouvement financier ({$request->type}) de ".number_format((float) $request->amount, 2, ',', ' ')." € pour le chauffeur {$driver->user->full_name}",
+            $entry,
+            tags: ['paiement', 'chauffeur', 'comptabilite']
+        );
+
         return $this->sendResponse([
             'entry' => new DriverLedgerEntryResource($entry->load('recordedBy')),
             'summary' => $this->driverLedgerService->summaryFor($driver->fresh()),
@@ -217,6 +224,13 @@ class DriverLedgerController extends BaseController
             'recorded_by' => $request->user()->id,
         ]);
 
+        \App\Services\AuditLogger::log(
+            'payment.driver_ledger_confirmed',
+            "Confirmation du mouvement #{$entry->id} de ".number_format((float) $entry->amount, 2, ',', ' ')." € pour le chauffeur {$driver->user->full_name}",
+            $entry,
+            tags: ['paiement', 'chauffeur', 'confirmation']
+        );
+
         return $this->sendResponse([
             'entry' => new DriverLedgerEntryResource($entry->fresh('recordedBy')),
             'summary' => $this->driverLedgerService->summaryFor($driver->fresh()),
@@ -246,6 +260,13 @@ class DriverLedgerController extends BaseController
                 422
             );
         }
+
+        \App\Services\AuditLogger::log(
+            'payment.driver_ledger_deleted',
+            "Suppression du mouvement #{$entry->id} ({$entry->type}) de ".number_format((float) $entry->amount, 2, ',', ' ')." € pour le chauffeur {$driver->user->full_name}",
+            null,
+            tags: ['paiement', 'chauffeur', 'suppression']
+        );
 
         $entry->delete();
 

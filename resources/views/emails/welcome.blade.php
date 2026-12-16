@@ -8,7 +8,7 @@
 </div>
 
 <p>
-    Bienvenue sur <strong>LCP VTC</strong> - Louer un Chauffeur Prestige !
+    Bienvenue sur <strong>Louer un Chauffeur Prestige</strong> !
 </p>
 
 <p>

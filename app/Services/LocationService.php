@@ -128,6 +128,54 @@ class LocationService
     }
 
     /**
+     * Postal code and country of a point, server-side — a fixed price depends
+     * on it, so the browser's word is not taken. Cached 30 days on
+     * coordinates rounded to ~11 m. When the lookup fails, falls back to the
+     * last 5-digit group of the address (French format), else null.
+     *
+     * @return array{postal_code: ?string, country_code: ?string}
+     */
+    public function postalCodeAt(float $latitude, float $longitude, ?string $address = null): array
+    {
+        $key = sprintf('postcode:%.4f,%.4f', $latitude, $longitude);
+
+        $found = Cache::remember($key, now()->addDays(30), function () use ($latitude, $longitude) {
+            try {
+                $response = Http::withHeaders(['User-Agent' => config('app.name', 'LCP').' geocoding'])
+                    ->timeout(5)
+                    ->get('https://nominatim.openstreetmap.org/reverse', [
+                        'lat' => $latitude,
+                        'lon' => $longitude,
+                        'format' => 'json',
+                        'addressdetails' => 1,
+                        'zoom' => 18,
+                    ]);
+
+                if ($response->successful() && ($response->json('address.postcode') ?? null)) {
+                    return [
+                        'postal_code' => (string) $response->json('address.postcode'),
+                        'country_code' => strtoupper((string) $response->json('address.country_code')) ?: null,
+                    ];
+                }
+            } catch (\Exception $e) {
+                Log::warning('Postal code lookup failed', ['latitude' => $latitude, 'longitude' => $longitude, 'error' => $e->getMessage()]);
+            }
+
+            return null;
+        });
+
+        if ($found) {
+            return $found;
+        }
+
+        if ($address && preg_match_all('/\b(\d{5})\b/', $address, $matches)) {
+            return ['postal_code' => end($matches[1]), 'country_code' => null];
+        }
+
+        return ['postal_code' => null, 'country_code' => null];
+    }
+
+    /**
      * Calculate distance between two coordinates.
      *
      * @param  string  $unit  (km or mi)

@@ -13,7 +13,7 @@
     </p>
 
     <div class="info-box">
-        <h3 style="margin-top: 0; color: #667eea;">💶 Paiement {{ $channelLabel }}</h3>
+        <h3 style="margin-top: 0; color: #DC2626;">💶 Paiement {{ $channelLabel }}</h3>
 
         <div class="info-row">
             <span class="info-label">N° de course :</span>
