@@ -153,4 +153,13 @@ class LoginPortalsHttpTest extends TestCase
         $this->assertNull($log->user_id);
         $this->assertStringContainsString('client@example.com', json_encode($log->new_values));
     }
+
+    public function test_a_second_login_does_not_sign_the_account_out_elsewhere(): void
+    {
+        $first = $this->login('client', 'client')->assertOk()->json('data.token');
+        $this->login('client', 'client')->assertOk();
+
+        $this->assertSame(2, $this->users['client']->tokens()->where('revoked', false)->count());
+        $this->withHeader('Authorization', 'Bearer '.$first)->getJson('/api/auth/me')->assertOk();
+    }
 }

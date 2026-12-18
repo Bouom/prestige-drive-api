@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\Admin\AdminSimulationController;
 use App\Http\Controllers\Api\Admin\AuditLogController;
 use App\Http\Controllers\Api\Admin\CompanyLedgerController;
@@ -19,7 +20,6 @@ use App\Http\Controllers\Api\Admin\StaffController;
 use App\Http\Controllers\Api\Admin\StatisticsController;
 use App\Http\Controllers\Api\Admin\SystemSettingsController;
 use App\Http\Controllers\Api\Admin\UserManagementController;
-use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\AppSettingController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CompanyController;
@@ -98,6 +98,7 @@ Route::get('/faqs', [ContentManagementController::class, 'indexFaqs']);
 Route::get('/vehicle-brands', [VehicleBrandController::class, 'index']);
 Route::get('/vehicle-models', [VehicleModelController::class, 'index']);
 Route::get('/trip-types', [VehicleBrandController::class, 'tripTypes']);
+Route::get('/license-types', [VehicleBrandController::class, 'licenseTypes']);
 
 // Guest Price Quote (no auth required)
 Route::post('/rides/quote', [RideController::class, 'quote']);

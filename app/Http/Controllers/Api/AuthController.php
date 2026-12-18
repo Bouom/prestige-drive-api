@@ -259,11 +259,12 @@ class AuthController extends BaseController
             'last_login_ip' => $request->ip(),
         ]);
 
-        // Revoke old tokens if not remember me
-        if (! $request->boolean('remember')) {
-            // $request->user()->token()->revoke();
-            $user->tokens()->delete();
-        }
+        // One session per device: logging in must not sign the account out elsewhere
+        // (the front never sent `remember`, so every login used to wipe every other
+        // session). Only tokens that are already dead are cleaned up.
+        $user->tokens()
+            ->where(fn ($q) => $q->where('revoked', true)->orWhere('expires_at', '<', now()))
+            ->delete();
 
         // Clear rate limiter on successful login
         RateLimiter::clear($key);

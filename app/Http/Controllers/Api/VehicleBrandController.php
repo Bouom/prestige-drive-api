@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Resources\VehicleBrandResource;
+use App\Models\LicenseType;
 use App\Models\TripType;
 use App\Models\VehicleBrand;
 use Illuminate\Http\JsonResponse;
@@ -43,6 +44,21 @@ class VehicleBrandController extends BaseController
         $tripTypes = TripType::active()->ordered()->get(['id', 'name', 'display_name', 'description', 'icon', 'color']);
 
         return $this->sendResponse($tripTypes, 'Types de trajet récupérés avec succès.');
+    }
+
+    /**
+     * List the active driving-licence categories, for the driver sign-up form.
+     *
+     * The form must send these ids: they differ from one database to another, so
+     * they cannot be hard-coded in the front end.
+     *
+     * @unauthenticated
+     */
+    public function licenseTypes(): JsonResponse
+    {
+        $types = LicenseType::where('is_active', true)->orderBy('id')->get(['id', 'code', 'name']);
+
+        return $this->sendResponse($types, 'Types de permis récupérés avec succès.');
     }
 
     /**
