@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Resources\PaymentResource;
 use App\Models\Payment;
 use App\Models\Ride;
+use App\Services\LcpPaymentService;
 use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,7 @@ use Stripe\Stripe;
 
 class PaymentController extends BaseController
 {
-    public function __construct(private NotificationService $notificationService)
+    public function __construct(private NotificationService $notificationService, private LcpPaymentService $lcpPayments)
     {
         $sandbox = config('services.stripe.sandbox');
         $apiKey = $sandbox
@@ -138,19 +139,9 @@ class PaymentController extends BaseController
             $this->authorize('view', $payment);
 
             if ($paymentIntent->status === 'succeeded') {
-                // Re-read under a row lock: a parallel confirmation must not count the money twice.
-                $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
-
-                if ($payment->status !== 'succeeded') {
-                    $payment->update([
-                        'status' => 'succeeded',
-                        'captured_at' => now(),
-                    ]);
-
-                    if ($payment->payable instanceof Ride) {
-                        $this->applyRidePayment($payment->payable, (float) $payment->amount);
-                    }
-                }
+                // Shared with the Stripe webhook: the first to arrive counts the money, the other changes nothing.
+                $this->lcpPayments->settleCapturedPayment($payment);
+                $payment = $payment->fresh();
 
                 DB::commit();
 
@@ -158,9 +149,12 @@ class PaymentController extends BaseController
                     new PaymentResource($payment),
                     'Paiement confirmé avec succès.'
                 );
-            } else {
-                return $this->sendError('Paiement non complété.', ['status' => $paymentIntent->status], 422);
             }
+
+            // Not paid: nothing was written, release the transaction opened above.
+            DB::rollBack();
+
+            return $this->sendError('Paiement non complété.', ['status' => $paymentIntent->status], 422);
         } catch (\Exception $e) {
             DB::rollBack();
 
@@ -271,19 +265,8 @@ class PaymentController extends BaseController
             $this->authorize('view', $payment);
 
             if ($session->payment_status === 'paid') {
-                // Re-read under a row lock: a parallel verification must not count the money twice.
-                $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
-
-                if ($payment->status !== 'succeeded') {
-                    $payment->update([
-                        'status' => 'succeeded',
-                        'captured_at' => now(),
-                    ]);
-
-                    if ($payment->payable instanceof Ride) {
-                        $this->applyRidePayment($payment->payable, (float) $payment->amount);
-                    }
-                }
+                // Shared with the Stripe webhook: the first to arrive counts the money, the other changes nothing.
+                $this->lcpPayments->settleCapturedPayment($payment);
 
                 DB::commit();
 
@@ -307,50 +290,6 @@ class PaymentController extends BaseController
 
             return $this->sendError('Échec de la vérification du paiement.', ['error' => $e->getMessage()], 500);
         }
-    }
-
-    /**
-     * Apply a successful payment amount to a ride's running balance, marking it
-     * fully paid once the cumulative amount reaches the final price.
-     */
-    private function applyRidePayment(Ride $ride, float $amount): void
-    {
-        $ride = Ride::whereKey($ride->id)->lockForUpdate()->firstOrFail();
-
-        $amountPaid = round((float) $ride->amount_paid + $amount, 2);
-        $isFullyPaid = $amountPaid >= (float) $ride->final_price;
-
-        $updates = [
-            'amount_paid' => $amountPaid,
-            'payment_status' => $isFullyPaid ? 'paid' : 'authorized',
-        ];
-
-        // If the ride was pending and has now received payment, confirm it and open to drivers pool
-        $wasPending = in_array($ride->status, ['pending', 'quote'], true);
-        if ($wasPending) {
-            $updates['status'] = 'confirmed';
-            $updates['date_confirmed_at'] = now();
-        }
-
-        $ride->update($updates);
-
-        if ($wasPending) {
-            $ride->recordStatusChange('confirmed', 'Paiement en ligne validé');
-            $this->notificationService->notifyActiveDriversRideAvailable($ride->fresh());
-        }
-
-        $ride->loadMissing('customer');
-        $this->notificationService->notifyAdmin(
-            'payment_received',
-            'Paiement reçu',
-            [
-                'Client' => $ride->customer->full_name.' ('.$ride->customer->email.')',
-                'Référence course' => $ride->booking_reference,
-                'Montant payé' => number_format($amount, 2).' €',
-                'Solde restant' => number_format(max(0, (float) $ride->final_price - $amountPaid), 2).' €',
-                'Statut' => $isFullyPaid ? 'Entièrement payée' : 'Paiement partiel',
-            ]
-        );
     }
 
     /**

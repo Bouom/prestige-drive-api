@@ -103,9 +103,9 @@ class RideController extends BaseController
                     $q->where('driver_id', $driverId);
                 } else {
                     $q->where('driver_id', $driverId)
-                      ->orWhere(function ($pool) {
-                          $pool->whereIn('status', ['confirmed', 'pending'])->whereNull('driver_id');
-                      });
+                        ->orWhere(function ($pool) {
+                            $pool->whereIn('status', ['confirmed', 'pending'])->whereNull('driver_id');
+                        });
                 }
             }),
 
@@ -435,6 +435,13 @@ class RideController extends BaseController
             [$quote, $pricing, $trip] = $this->resolveBookingPrice($request);
         } catch (\DomainException $e) {
             return $this->sendError($e->getMessage(), [], 422);
+        }
+
+        // `rides.scheduled_at` is NOT NULL. The form request lets it through
+        // empty (a quote may carry it), so when neither the request nor the
+        // quote supplied a date, say so instead of failing on the insert.
+        if (empty($trip['scheduled_at'])) {
+            return $this->sendError('Veuillez indiquer la date et l\'heure de la course.', ['scheduled_at' => ['La date et l\'heure de la course sont obligatoires.']], 422);
         }
 
         $finalPrice = (float) $pricing['final_total'];

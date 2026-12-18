@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Models\UserType;
 use App\Services\AuditLogger;
 use App\Services\FileStorageService;
+use App\Support\LoginPortals;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -298,19 +299,7 @@ class AuthController extends BaseController
      */
     private function accountBelongsToPortal(User $user, ?string $portal): bool
     {
-        if ($portal === null) {
-            if (! config('lcp.strict_portals')) {
-                return true;
-            }
-            $portal = 'client';
-        }
-
-        return match ($portal) {
-            'admin' => $user->isAdmin(),
-            'driver' => $user->isDriver(),
-            'company' => $user->isCompany(),
-            default => ! $user->isAdmin(),
-        };
+        return LoginPortals::allows($user, $portal);
     }
 
     private function auditAdminPortalRefusal(bool $isAdminPortal, string $email, string $reason): void

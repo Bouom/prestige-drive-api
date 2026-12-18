@@ -268,6 +268,47 @@ class VtcBookingService
     }
 
     /**
+     * Before opening a new Checkout session for a ride, deal with the ones
+     * opened earlier (the client came back to pay again): a session left open
+     * is still payable and would charge twice. Each earlier session is
+     * retrieved from Stripe; a paid one is applied, an open one is expired and
+     * its Payment row cancelled.
+     *
+     * @return 'paid'|'cleared' paid = money already received, do not open another session
+     *
+     * @throws \Throwable when Stripe cannot be reached or refuses to expire a session: opening a
+     *                    second one without knowing would risk a double payment
+     */
+    public function supersedePendingCheckouts(VtcRide $ride): string
+    {
+        $payments = Payment::where('payable_type', VtcRide::class)
+            ->where('payable_id', $ride->id)
+            ->where('status', 'pending')
+            ->get()
+            ->filter(fn (Payment $p) => ! empty($p->metadata['stripe_checkout_session_id'] ?? null));
+
+        $paid = false;
+        foreach ($payments as $payment) {
+            $session = CheckoutSession::retrieve($payment->metadata['stripe_checkout_session_id']);
+
+            if ($session->payment_status === 'paid') {
+                $this->settleCapturedPayment($payment);
+                $paid = true;
+
+                continue;
+            }
+
+            if ($session->status === 'open') {
+                $session->expire();
+            }
+
+            $payment->update(['status' => 'cancelled']);
+        }
+
+        return $paid ? 'paid' : 'cleared';
+    }
+
+    /**
      * Cancel and notify. Refunds of what was paid are handled by accounting
      * (payments dashboard), never automatically.
      */

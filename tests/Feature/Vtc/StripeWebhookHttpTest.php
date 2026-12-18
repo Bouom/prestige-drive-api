@@ -320,21 +320,6 @@ class StripeWebhookHttpTest extends TestCase
         $this->assertCount(1, $this->adminAlerts('vtc_payment_on_cancelled_ride'));
     }
 
-    public function test_an_lcp_payment_session_is_not_touched(): void
-    {
-        $lcp = Payment::create([
-            'payable_type' => \App\Models\Ride::class,
-            'payable_id' => 999999,
-            'user_id' => $this->client->id,
-            'amount' => 50, 'currency' => 'eur', 'status' => 'pending', 'gateway' => 'stripe',
-            'metadata' => ['stripe_checkout_session_id' => 'cs_lcp_1'],
-        ]);
-
-        $this->deliver($this->event('checkout.session.completed', ['id' => 'cs_lcp_1']))->assertOk();
-
-        $this->assertSame('pending', $lcp->fresh()->status);
-    }
-
     public function test_the_endpoint_needs_no_login_and_ignores_the_vtc_flag(): void
     {
         config(['lcp.vtc.enabled' => false]);

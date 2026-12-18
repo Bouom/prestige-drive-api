@@ -2,6 +2,7 @@
 
 namespace App\PassportGrants;
 
+use App\Support\LoginPortals;
 use DateInterval;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -94,6 +95,16 @@ class SocialGrant extends AbstractGrant
         );
 
         if ($user instanceof UserEntityInterface === false) {
+            $this->getEmitter()->emit(new RequestEvent(RequestEvent::USER_AUTHENTICATION_FAILED, $request));
+            throw OAuthServerException::invalidCredentials();
+        }
+
+        // Same login-portal rule as the password login: a Google sign-in is a
+        // client / driver / société sign-in, never an admin one, and with
+        // LCP_STRICT_PORTALS an account must belong to the portal asked for.
+        $account = \App\Models\User::find($user->getIdentifier());
+        $portal = $this->getRequestParameter('portal', $request);
+        if (! $account || ! LoginPortals::allows($account, is_string($portal) ? $portal : null, viaSocial: true)) {
             $this->getEmitter()->emit(new RequestEvent(RequestEvent::USER_AUTHENTICATION_FAILED, $request));
             throw OAuthServerException::invalidCredentials();
         }

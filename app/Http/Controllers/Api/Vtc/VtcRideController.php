@@ -154,6 +154,11 @@ class VtcRideController extends BaseController
         $this->initStripe();
 
         try {
+            // A second visit to the payment page must not leave the first session payable.
+            if ($this->bookingService->supersedePendingCheckouts($ride) === 'paid') {
+                return $this->sendError('Votre paiement a bien été reçu, votre réservation est prise en compte.', [], 422);
+            }
+
             return DB::transaction(function () use ($request, $ride, $amount) {
                 $session = CheckoutSession::create([
                     'payment_method_types' => ['card'],

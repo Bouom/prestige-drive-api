@@ -28,7 +28,7 @@ class StoreRideRequest extends FormRequest
             'dropoff_latitude' => ['required', 'numeric', 'between:-90,90'],
             'dropoff_longitude' => ['required', 'numeric', 'between:-180,180'],
 
-            // Timing (optional: if not set, the admin/team will confirm the schedule)
+            // Timing: may come from the quote; the controller refuses the booking if neither has it
             'scheduled_at' => ['sometimes', 'nullable', 'date'],
 
             // Ignored if sent: taken from the quote, or measured from the
