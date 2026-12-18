@@ -20,6 +20,29 @@ use Illuminate\Support\Str;
 
 class ContentManagementController extends BaseController
 {
+    /**
+     * The `/pages`, `/news`, `/faqs`, `/banners` and `/partners` listings are
+     * shared by the public site and the admin screens. Only an administrator
+     * may see unpublished / inactive entries; everyone else gets the live ones.
+     */
+    private function publicOnly(Request $request): bool
+    {
+        return ! $request->user('api')?->isAdmin();
+    }
+
+    /** `Str::slug($title)`, suffixed -2, -3… when another article already has it. */
+    private function uniqueNewsSlug(string $title): string
+    {
+        $base = Str::slug($title) ?: 'article';
+        $slug = $base;
+
+        for ($n = 2; NewsArticle::where('slug', $slug)->exists(); $n++) {
+            $slug = "{$base}-{$n}";
+        }
+
+        return $slug;
+    }
+
     // ============ PAGES ============
 
     /**
@@ -29,7 +52,9 @@ class ContentManagementController extends BaseController
     {
         $query = Page::query()->with('sections');
 
-        if ($request->filled('is_published')) {
+        if ($this->publicOnly($request)) {
+            $query->where('status', 'published');
+        } elseif ($request->filled('is_published')) {
             $query->where('status', $request->boolean('is_published') ? 'published' : 'draft');
         }
 
@@ -126,7 +151,10 @@ class ContentManagementController extends BaseController
     {
         $query = NewsArticle::query();
 
-        if ($request->filled('is_published')) {
+        if ($this->publicOnly($request)) {
+            $query->where('status', 'published')
+                ->where(fn ($q) => $q->whereNull('published_at')->orWhere('published_at', '<=', now()));
+        } elseif ($request->filled('is_published')) {
             $query->where('status', $request->boolean('is_published') ? 'published' : 'draft');
         }
 
@@ -150,6 +178,28 @@ class ContentManagementController extends BaseController
     }
 
     /**
+     * One article by its slug — what a shared / indexed article URL loads.
+     * Drafts and scheduled articles are a 404 for everyone but administrators.
+     */
+    public function showNews(Request $request, string $slug): JsonResponse
+    {
+        $query = NewsArticle::where('slug', $slug);
+
+        if ($this->publicOnly($request)) {
+            $query->where('status', 'published')
+                ->where(fn ($q) => $q->whereNull('published_at')->orWhere('published_at', '<=', now()));
+        }
+
+        $article = $query->first();
+
+        if (! $article) {
+            return $this->sendError('Article introuvable.', [], 404);
+        }
+
+        return $this->sendResponse(new NewsArticleResource($article), 'Article récupéré avec succès.');
+    }
+
+    /**
      * Store a new news article.
      */
     public function storeNews(Request $request): JsonResponse
@@ -159,6 +209,8 @@ class ContentManagementController extends BaseController
             'slug' => 'nullable|string|max:255|unique:news_articles',
             'excerpt' => 'nullable|string|max:500',
             'content' => 'required|string',
+            'meta_title' => 'nullable|string|max:70',
+            'meta_description' => 'nullable|string|max:200',
             'featured_image_url' => 'nullable|string|max:500',
             'category' => 'nullable|string|max:100',
             'published_at' => 'nullable|date',
@@ -166,7 +218,7 @@ class ContentManagementController extends BaseController
         ]);
 
         if (empty($validated['slug'])) {
-            $validated['slug'] = Str::slug($validated['title']);
+            $validated['slug'] = $this->uniqueNewsSlug($validated['title']);
         }
 
         if (array_key_exists('is_published', $validated)) {
@@ -196,6 +248,8 @@ class ContentManagementController extends BaseController
             'slug' => 'sometimes|string|max:255|unique:news_articles,slug,'.$article->id,
             'excerpt' => 'nullable|string|max:500',
             'content' => 'sometimes|string',
+            'meta_title' => 'nullable|string|max:70',
+            'meta_description' => 'nullable|string|max:200',
             'featured_image_url' => 'nullable|string|max:500',
             'category' => 'nullable|string|max:100',
             'published_at' => 'nullable|date',
@@ -231,9 +285,11 @@ class ContentManagementController extends BaseController
     /**
      * List all banners.
      */
-    public function indexBanners(): AnonymousResourceCollection
+    public function indexBanners(Request $request): AnonymousResourceCollection
     {
-        $banners = Banner::orderBy('sort_order')->get();
+        $banners = Banner::query()
+            ->when($this->publicOnly($request), fn ($q) => $q->where('is_active', true))
+            ->orderBy('sort_order')->get();
 
         return BannerResource::collection($banners);
     }
@@ -324,9 +380,11 @@ class ContentManagementController extends BaseController
     /**
      * List all partners.
      */
-    public function indexPartners(): AnonymousResourceCollection
+    public function indexPartners(Request $request): AnonymousResourceCollection
     {
-        $partners = Partner::orderBy('sort_order')->get();
+        $partners = Partner::query()
+            ->when($this->publicOnly($request), fn ($q) => $q->where('is_active', true))
+            ->orderBy('sort_order')->get();
 
         return PartnerResource::collection($partners);
     }
@@ -398,7 +456,9 @@ class ContentManagementController extends BaseController
             $query->where('category', $request->category);
         }
 
-        if ($request->filled('is_published')) {
+        if ($this->publicOnly($request)) {
+            $query->where('is_active', true);
+        } elseif ($request->filled('is_published')) {
             $query->where('is_active', $request->boolean('is_published'));
         }
 

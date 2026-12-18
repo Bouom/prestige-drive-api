@@ -90,6 +90,7 @@ Route::prefix('google')->group(function () {
 // Public Content
 Route::get('/pages', [ContentManagementController::class, 'indexPages']);
 Route::get('/news', [ContentManagementController::class, 'indexNews']);
+Route::get('/news/{slug}', [ContentManagementController::class, 'showNews']);
 Route::get('/banners', [ContentManagementController::class, 'indexBanners']);
 Route::get('/partners', [ContentManagementController::class, 'indexPartners']);
 Route::get('/faqs', [ContentManagementController::class, 'indexFaqs']);

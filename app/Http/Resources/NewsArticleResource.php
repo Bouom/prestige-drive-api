@@ -19,6 +19,8 @@ class NewsArticleResource extends JsonResource
             'title' => $this->title,
             'slug' => $this->slug,
             'excerpt' => $this->excerpt,
+            'meta_title' => $this->meta_title,
+            'meta_description' => $this->meta_description,
             'content' => $this->content,
             'featured_image' => $this->featured_image_url,
             'featured_image_url' => $this->featured_image_url,
