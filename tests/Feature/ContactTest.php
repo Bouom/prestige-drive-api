@@ -44,7 +44,7 @@ class ContactTest extends TestCase
         ]);
 
         Mail::assertQueued(ContactMessageMail::class, function ($mail) {
-            return $mail->hasTo('aymartchimwa@gmail.com') &&
+            return $mail->hasTo('cat1014_transp@yahoo.fr') &&
                 $mail->contactMessage->email === 'jean.dupont@example.com';
         });
     }

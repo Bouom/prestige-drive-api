@@ -211,8 +211,8 @@ class SystemSettingsController extends BaseController
         $defaults = [
             ['key' => 'app.name', 'value' => 'LCP VTC', 'type' => 'string', 'group_name' => 'general', 'description' => 'Nom de l\'application', 'is_public' => true],
             ['key' => 'app.tagline', 'value' => 'Louer un Chauffeur Prestige', 'type' => 'string', 'group_name' => 'general', 'description' => 'Slogan de l\'application', 'is_public' => true],
-            ['key' => 'app.email', 'value' => 'contact@lcp-vtc.fr', 'type' => 'string', 'group_name' => 'general', 'description' => 'E-mail de contact', 'is_public' => true],
-            ['key' => 'app.phone', 'value' => '+33 1 23 45 67 89', 'type' => 'string', 'group_name' => 'general', 'description' => 'Téléphone de contact', 'is_public' => true],
+            ['key' => 'app.email', 'value' => 'contact@louerunchauffeurprestige.com', 'type' => 'string', 'group_name' => 'general', 'description' => 'E-mail de contact', 'is_public' => true],
+            ['key' => 'app.phone', 'value' => '+33 7 60 17 26 22', 'type' => 'string', 'group_name' => 'general', 'description' => 'Téléphone de contact', 'is_public' => true],
 
             ['key' => 'ride.commission_rate', 'value' => '15', 'type' => 'float', 'group_name' => 'rides', 'description' => 'Taux de commission plateforme (%)', 'is_public' => false],
             ['key' => 'ride.cancellation_fee', 'value' => '5', 'type' => 'float', 'group_name' => 'rides', 'description' => 'Frais d\'annulation (EUR)', 'is_public' => false],

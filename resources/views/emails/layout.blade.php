@@ -130,7 +130,7 @@
             <p style="margin: 0 0 8px 0;"><strong>Louer un Chauffeur Prestige</strong> — Location de chauffeur sans véhicule</p>
             <p class="text-muted" style="margin: 0 0 8px 0;">
                 Ce message est automatique, merci de ne pas y répondre.<br>
-                Pour toute question, contactez-nous à <a href="mailto:contact@lcp-vtc.fr">contact@lcp-vtc.fr</a>
+                Pour toute question, contactez-nous à <a href="mailto:contact@louerunchauffeurprestige.com">contact@louerunchauffeurprestige.com</a>
             </p>
             <p class="text-muted" style="margin: 0;">
                 &copy; {{ date('Y') }} Louer un Chauffeur Prestige. Tous droits réservés.

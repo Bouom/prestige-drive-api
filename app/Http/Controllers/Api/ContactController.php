@@ -29,7 +29,7 @@ class ContactController extends BaseController
             'status' => 'new',
         ]);
 
-        $recipient = config('lcp.contact_email', env('CONTACT_RECIPIENT_EMAIL', 'aymartchimwa@gmail.com'));
+        $recipient = config('lcp.contact_email', env('CONTACT_RECIPIENT_EMAIL', 'cat1014_transp@yahoo.fr'));
 
         try {
             Mail::to($recipient)->queue(new ContactMessageMail($contactMessage));

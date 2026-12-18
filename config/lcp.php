@@ -20,8 +20,8 @@ return [
 
     'company' => [
         'name' => env('LCP_COMPANY_NAME', 'LCP : Louer un Chauffeur Prestige'),
-        'email' => env('LCP_COMPANY_EMAIL', 'contact@lcp-vtc.fr'),
-        'phone' => env('LCP_COMPANY_PHONE', '+33 6 59 72 41 21'),
+        'email' => env('LCP_COMPANY_EMAIL', 'contact@louerunchauffeurprestige.com'),
+        'phone' => env('LCP_COMPANY_PHONE', '+33 7 60 17 26 22'),
         'address' => env('LCP_COMPANY_ADDRESS', 'Paris, France'),
 
         // Booking phone lines shown to clients (top bar, VTC emails). Comma-separated in env.
@@ -31,7 +31,7 @@ return [
         'logo_url' => env('LCP_LOGO_URL', 'https://louerunchauffeurprestige.com/public/img/logo.jpg'),
     ],
 
-    'contact_email' => env('LCP_CONTACT_EMAIL', 'aymartchimwa@gmail.com'),
+    'contact_email' => env('LCP_CONTACT_EMAIL', 'cat1014_transp@yahoo.fr'),
 
     /*
     |--------------------------------------------------------------------------
@@ -281,7 +281,7 @@ return [
         'pending_payment_ttl_minutes' => (int) env('LCP_VTC_PENDING_PAYMENT_TTL', 60),
 
         // Mise à disposition requests can also be sent by e-mail (spec §4.6).
-        'mad_email' => env('LCP_VTC_MAD_EMAIL', env('LCP_CONTACT_EMAIL', 'aymartchimwa@gmail.com')),
+        'mad_email' => env('LCP_VTC_MAD_EMAIL', env('LCP_CONTACT_EMAIL', 'contact@louerunchauffeurprestige.com')),
         'mad_quote_valid_days' => (int) env('LCP_VTC_MAD_QUOTE_VALID_DAYS', 7),
 
         // Marketplace (vtc_spec.md §5.7).
