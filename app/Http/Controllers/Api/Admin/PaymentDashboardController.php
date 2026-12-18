@@ -299,7 +299,7 @@ class PaymentDashboardController extends BaseController
                  driver_profiles.company_id as company_id,
                  driver_profiles.employment_type as employment_type,
                  SUM(driver_ledger_entries.amount) as balance,
-                 COUNT(DISTINCT driver_ledger_entries.ride_id) as ride_count'
+                 COUNT(DISTINCT driver_ledger_entries.ride_id) + COUNT(DISTINCT driver_ledger_entries.vtc_ride_id) as ride_count'
             )
             ->get()
             // Only a company_employed driver settles through his company;

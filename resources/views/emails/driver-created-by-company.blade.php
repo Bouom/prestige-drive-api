@@ -28,7 +28,7 @@
 </p>
 
 <div class="text-center mt-20">
-    <a href="{{ config('app.frontend_url') }}/connexion" class="button">
+    <a href="{{ config('app.frontend_url') }}/chauffeur/connexion" class="button">
         Me connecter
     </a>
 </div>

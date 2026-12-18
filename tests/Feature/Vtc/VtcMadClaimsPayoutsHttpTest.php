@@ -614,6 +614,17 @@ class VtcMadClaimsPayoutsHttpTest extends TestCase
         $this->assertSame($before, $lcpRow->fresh()->only(['amount', 'type', 'service_line', 'vtc_ride_id', 'ride_id', 'status']));
     }
 
+    public function test_payment_tiles_count_the_vtc_rides_behind_a_balance(): void
+    {
+        [, $profile] = $this->driver();
+        app(\App\Services\VtcAccountingService::class)->recordCompletion($this->ride($profile));
+        app(\App\Services\VtcAccountingService::class)->recordCompletion($this->ride($profile, ['completed_at' => now()->subHours(5)]));
+
+        // Two completed VTC rides sit behind this balance, not zero (the count used to read LCP ride ids only).
+        $this->as($this->admin)->getJson('/api/admin/payments/drivers/to-pay')->assertOk()
+            ->assertJsonFragment(['ride_count' => 2]);
+    }
+
     // ------------------------------------------------ review fixes
 
     public function test_mad_acceptance_needs_the_full_postal_address_like_any_booking(): void
