@@ -24,6 +24,7 @@ class LoginRequest extends FormRequest
         return [
             'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string', 'min:6'],
+            'portal' => ['sometimes', 'nullable', 'string', 'in:client,driver,company,admin'],
             'remember' => ['sometimes', 'boolean'],
             'guest_token' => ['sometimes', 'nullable', 'string', 'max:36'],
         ];

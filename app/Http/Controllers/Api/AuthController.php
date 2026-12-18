@@ -17,9 +17,11 @@ use App\Models\EmailVerificationCode;
 use App\Models\RideQuote;
 use App\Models\User;
 use App\Models\UserType;
+use App\Services\AuditLogger;
 use App\Services\FileStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -208,10 +210,14 @@ class AuthController extends BaseController
      */
     public function login(LoginRequest $request): JsonResponse
     {
-        // Rate limiting - 5 attempts per minute per email + IP
-        $key = 'login:'.$request->ip().':'.$request->email;
+        $portal = $request->input('portal');
+        $isAdminPortal = $portal === 'admin';
 
-        if (RateLimiter::tooManyAttempts($key, 5)) {
+        // Rate limiting - 5 attempts per minute per email + IP (3 on the admin portal)
+        $key = 'login:'.$request->ip().':'.$request->email;
+        $maxAttempts = $isAdminPortal ? 3 : 5;
+
+        if (RateLimiter::tooManyAttempts($key, $maxAttempts)) {
             $seconds = RateLimiter::availableIn($key);
 
             return $this->sendError(
@@ -225,6 +231,16 @@ class AuthController extends BaseController
 
         if (! $user || ! Hash::check($request->password, $user->password)) {
             RateLimiter::hit($key, 60);
+            $this->auditAdminPortalRefusal($isAdminPortal, $request->email, 'mot de passe ou email invalide');
+
+            return $this->sendError('Identifiants non valides.', [], 401);
+        }
+
+        // Right password, wrong door: answer exactly like a wrong password so
+        // the portal never reveals what kind of account an email is.
+        if (! $this->accountBelongsToPortal($user, $portal)) {
+            RateLimiter::hit($key, 60);
+            $this->auditAdminPortalRefusal($isAdminPortal, $request->email, 'compte non administrateur');
 
             return $this->sendError('Identifiants non valides.', [], 401);
         }
@@ -252,6 +268,11 @@ class AuthController extends BaseController
         // Clear rate limiter on successful login
         RateLimiter::clear($key);
 
+        if ($isAdminPortal) {
+            Auth::setUser($user);
+            AuditLogger::log('admin_portal_login', 'Connexion au portail administrateur', $user, null, ['email' => $user->email], ['security']);
+        }
+
         $this->claimOrphanQuotes($request->input('guest_token'), $user);
 
         // Create Personal Access Token using Passport
@@ -268,6 +289,36 @@ class AuthController extends BaseController
             ]),
             'Connexion réussie.'
         );
+    }
+
+    /**
+     * Whether an account may sign in through the given login page. A driver or
+     * a société can also book as a client; nobody but staff enters the admin one.
+     */
+    private function accountBelongsToPortal(User $user, ?string $portal): bool
+    {
+        if ($portal === null) {
+            if (! config('lcp.strict_portals')) {
+                return true;
+            }
+            $portal = 'client';
+        }
+
+        return match ($portal) {
+            'admin' => $user->isAdmin(),
+            'driver' => $user->isDriver(),
+            'company' => $user->isCompany(),
+            default => ! $user->isAdmin(),
+        };
+    }
+
+    private function auditAdminPortalRefusal(bool $isAdminPortal, string $email, string $reason): void
+    {
+        if (! $isAdminPortal) {
+            return;
+        }
+
+        AuditLogger::log('admin_portal_refused', 'Connexion refusée au portail administrateur', null, null, ['email' => $email, 'reason' => $reason], ['security']);
     }
 
     /**

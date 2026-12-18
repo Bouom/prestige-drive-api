@@ -230,6 +230,18 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Login portals
+    |--------------------------------------------------------------------------
+    | Each account type has its own login page and tells the API which portal
+    | it is (`portal`). While false, a login with no `portal` keeps the old
+    | behaviour (any account). Once the front-end sends it everywhere, switch
+    | to true: a missing portal then counts as the client portal, which
+    | refuses admins.
+    */
+    'strict_portals' => (bool) env('LCP_STRICT_PORTALS', false),
+
     'vtc' => [
         'enabled' => (bool) env('LCP_VTC_ENABLED', false),
 
